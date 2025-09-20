@@ -15,7 +15,7 @@ export class MenuScene extends Phaser.Scene {
     const { width, height } = dimensions;
 
     // Title - Classic retro style
-    const title = this.add.text(width / 2, height / 4, 'SPACE INVADERS', {
+    const title = this.add.text(width / 2, height / 4, 'SPACE INK-VADERS', {
       fontSize: '48px',
       color: '#00ff00',
       fontFamily: 'monospace'

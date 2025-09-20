@@ -42,6 +42,10 @@ export class BootScene extends Phaser.Scene {
     // Create placeholder graphics programmatically
     this.createPlaceholderGraphics();
     
+    // Create weapon drop sprites
+    this.createWeaponDropSprites();
+    this.createDeliveryVehicleSprites();
+
     // Create animations for invaders
     this.createInvaderAnimations();
     
@@ -138,6 +142,9 @@ export class BootScene extends Phaser.Scene {
 
     // Explosion frames
     this.createExplosionSprites();
+
+    // UFO and special weapons
+    this.createUFOSprites();
   }
 
   createInvaderAnimations() {
@@ -186,6 +193,19 @@ export class BootScene extends Phaser.Scene {
       frameRate: 12, // Fast explosion
       repeat: 0 // Play once
     });
+
+    // Shockwave animation
+    this.anims.create({
+      key: 'shockwave_anim',
+      frames: [
+        { key: 'shockwave_1' },
+        { key: 'shockwave_2' },
+        { key: 'shockwave_3' },
+        { key: 'shockwave_4' }
+      ],
+      frameRate: 8, // Medium speed
+      repeat: 0 // Play once
+    });
   }
 
   createExplosionSprites() {
@@ -229,5 +249,164 @@ export class BootScene extends Phaser.Scene {
     explosion4.fillRect(14, 0, 4, 6);  explosion4.fillRect(14, 26, 4, 6); // Small top/bottom sparks
     explosion4.generateTexture('explosion_4', 32, 32);
     explosion4.destroy();
+  }
+
+  createUFOSprites() {
+    // UFO bonus ship - classic flying saucer
+    const ufo = this.add.graphics();
+    ufo.fillStyle(0xff00ff); // Magenta/purple
+    // Main body (elliptical)
+    ufo.fillRect(8, 12, 32, 8);  // Main body
+    ufo.fillRect(12, 8, 24, 4);  // Upper dome
+    ufo.fillRect(16, 4, 16, 4);  // Top dome
+    // Details
+    ufo.fillStyle(0x00ff00); // Green lights
+    ufo.fillRect(6, 14, 4, 4);   ufo.fillRect(14, 14, 4, 4);  // Left lights
+    ufo.fillRect(22, 14, 4, 4);  ufo.fillRect(30, 14, 4, 4);  // Center lights
+    ufo.fillRect(38, 14, 4, 4);  // Right light
+    ufo.generateTexture('ufo', 48, 24);
+    ufo.destroy();
+
+    // UFO bomb - larger than regular bullets
+    const bomb = this.add.graphics();
+    bomb.fillStyle(0xff4400); // Orange-red
+    bomb.fillRect(2, 0, 4, 12); // Main body
+    bomb.fillRect(0, 4, 8, 4);  // Fins
+    bomb.fillStyle(0xffff00); // Yellow tip
+    bomb.fillRect(3, 0, 2, 4);  // Tip
+    bomb.generateTexture('ufo_bomb', 8, 12);
+    bomb.destroy();
+
+    // Shockwave frames for bomb explosion
+    this.createShockwaveSprites();
+  }
+
+  createShockwaveSprites() {
+    // Shockwave frame 1 - small ring
+    const shockwave1 = this.add.graphics();
+    shockwave1.lineStyle(4, 0xffff00); // Yellow ring
+    shockwave1.strokeCircle(32, 32, 16);
+    shockwave1.generateTexture('shockwave_1', 64, 64);
+    shockwave1.destroy();
+
+    // Shockwave frame 2 - expanding ring
+    const shockwave2 = this.add.graphics();
+    shockwave2.lineStyle(6, 0xff8800); // Orange ring
+    shockwave2.strokeCircle(32, 32, 24);
+    shockwave2.generateTexture('shockwave_2', 64, 64);
+    shockwave2.destroy();
+
+    // Shockwave frame 3 - large ring
+    const shockwave3 = this.add.graphics();
+    shockwave3.lineStyle(8, 0xff4400); // Red-orange ring
+    shockwave3.strokeCircle(32, 32, 32);
+    shockwave3.generateTexture('shockwave_3', 64, 64);
+    shockwave3.destroy();
+
+    // Shockwave frame 4 - dissipating
+    const shockwave4 = this.add.graphics();
+    shockwave4.lineStyle(4, 0xff0000, 0.5); // Fading red ring
+    shockwave4.strokeCircle(32, 32, 40);
+    shockwave4.generateTexture('shockwave_4', 64, 64);
+    shockwave4.destroy();
+  }
+
+  createWeaponDropSprites() {
+    // Weapon pickup crates (different colors for rarity)
+    
+    // Common weapon crate (green)
+    const commonCrate = this.add.graphics();
+    commonCrate.fillStyle(0x00ff00); // Green
+    commonCrate.fillRect(0, 0, 24, 24); // Main crate body
+    commonCrate.fillStyle(0x008800); // Darker green for details
+    commonCrate.fillRect(2, 2, 20, 20); // Inner panel
+    commonCrate.fillStyle(0x00ff00); // Bright green cross
+    commonCrate.fillRect(10, 4, 4, 16); // Vertical cross
+    commonCrate.fillRect(4, 10, 16, 4); // Horizontal cross
+    commonCrate.generateTexture('weapon_crate_common', 24, 24);
+    commonCrate.destroy();
+
+    // Uncommon weapon crate (blue)
+    const uncommonCrate = this.add.graphics();
+    uncommonCrate.fillStyle(0x0088ff); // Blue
+    uncommonCrate.fillRect(0, 0, 24, 24);
+    uncommonCrate.fillStyle(0x004488);
+    uncommonCrate.fillRect(2, 2, 20, 20);
+    uncommonCrate.fillStyle(0x0088ff);
+    uncommonCrate.fillRect(10, 4, 4, 16);
+    uncommonCrate.fillRect(4, 10, 16, 4);
+    uncommonCrate.generateTexture('weapon_crate_uncommon', 24, 24);
+    uncommonCrate.destroy();
+
+    // Rare weapon crate (purple)
+    const rareCrate = this.add.graphics();
+    rareCrate.fillStyle(0x8800ff); // Purple
+    rareCrate.fillRect(0, 0, 24, 24);
+    rareCrate.fillStyle(0x440088);
+    rareCrate.fillRect(2, 2, 20, 20);
+    rareCrate.fillStyle(0x8800ff);
+    rareCrate.fillRect(10, 4, 4, 16);
+    rareCrate.fillRect(4, 10, 16, 4);
+    rareCrate.generateTexture('weapon_crate_rare', 24, 24);
+    rareCrate.destroy();
+
+    // Legendary weapon crate (gold)
+    const legendaryCrate = this.add.graphics();
+    legendaryCrate.fillStyle(0xffdd00); // Gold
+    legendaryCrate.fillRect(0, 0, 24, 24);
+    legendaryCrate.fillStyle(0xaa8800);
+    legendaryCrate.fillRect(2, 2, 20, 20);
+    legendaryCrate.fillStyle(0xffdd00);
+    legendaryCrate.fillRect(10, 4, 4, 16);
+    legendaryCrate.fillRect(4, 10, 16, 4);
+    legendaryCrate.generateTexture('weapon_crate_legendary', 24, 24);
+    legendaryCrate.destroy();
+
+    // Parachute
+    const parachute = this.add.graphics();
+    parachute.fillStyle(0xffffff); // White canopy
+    parachute.fillEllipse(16, 8, 28, 12); // Main canopy
+    parachute.lineStyle(2, 0x666666); // Gray lines
+    parachute.lineBetween(8, 14, 12, 20); // Left line
+    parachute.lineBetween(16, 14, 16, 20); // Center line
+    parachute.lineBetween(24, 14, 20, 20); // Right line
+    parachute.generateTexture('parachute', 32, 24);
+    parachute.destroy();
+  }
+
+  createDeliveryVehicleSprites() {
+    // Friendly supply plane (green military style)
+    const plane = this.add.graphics();
+    plane.fillStyle(0x228833); // Military green
+    // Main body
+    plane.fillRect(8, 12, 32, 8); // Fuselage
+    // Wings
+    plane.fillRect(0, 16, 48, 4); // Main wing
+    plane.fillRect(20, 8, 8, 4); // Top wing
+    // Propeller
+    plane.fillStyle(0x666666);
+    plane.fillRect(44, 14, 8, 4); // Propeller hub
+    plane.generateTexture('supply_plane', 52, 28);
+    plane.destroy();
+
+    // Meteor (glowing rock with trail effect)
+    const meteor = this.add.graphics();
+    meteor.fillStyle(0xff4400); // Orange core
+    meteor.fillCircle(16, 16, 8); // Main body
+    meteor.fillStyle(0xff8800); // Yellow glow
+    meteor.fillCircle(16, 16, 6);
+    meteor.fillStyle(0xffcc00); // White hot center
+    meteor.fillCircle(16, 16, 4);
+    meteor.generateTexture('meteor', 32, 32);
+    meteor.destroy();
+
+    // Meteor trail particle
+    const meteorTrail = this.add.graphics();
+    meteorTrail.fillStyle(0xff6600);
+    meteorTrail.fillCircle(4, 4, 3);
+    meteorTrail.fillStyle(0xff9900);
+    meteorTrail.fillCircle(4, 4, 2);
+    meteorTrail.generateTexture('meteor_trail', 8, 8);
+    meteorTrail.destroy();
   }
 }
