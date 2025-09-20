@@ -1,0 +1,34 @@
+{
+  "name": "space-inkvaders",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "dev": "cross-env VITE_ORIENTATION=landscape VITE_MOUSE_CONTROLS=false vite",
+    "dev:mouse": "cross-env VITE_ORIENTATION=landscape VITE_MOUSE_CONTROLS=true vite",
+    "dev:portrait": "cross-env VITE_ORIENTATION=portrait VITE_MOUSE_CONTROLS=false vite",
+    "dev:portrait:mouse": "cross-env VITE_ORIENTATION=portrait VITE_MOUSE_CONTROLS=true vite",
+    "build": "vite build",
+    "build:portrait": "cross-env VITE_ORIENTATION=portrait vite build",
+    "preview": "vite preview",
+    "deploy": "powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1",
+    "deploy-dev": "powershell -ExecutionPolicy Bypass -File scripts/deploy-dev.ps1",
+    "pi:start": "powershell -ExecutionPolicy Bypass -File scripts/pi-start.ps1",
+    "pi:stop": "powershell -ExecutionPolicy Bypass -File scripts/pi-stop.ps1",
+    "pi:status": "powershell -ExecutionPolicy Bypass -File scripts/pi-status.ps1",
+    "pi:restart": "npm run pi:stop && npm run pi:start",
+    "pi:setup-autostart": "powershell -ExecutionPolicy Bypass -File scripts/setup-autostart.ps1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "phaser": "^3.70.0",
+    "typescript": "^5.2.2",
+    "vite": "^4.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "cross-env": "^10.0.0"
+  }
+}
