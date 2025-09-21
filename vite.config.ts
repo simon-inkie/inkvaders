@@ -13,7 +13,7 @@ export default defineConfig({
     'process.env': {
       VITE_API_BASE: "http://localhost:3001",
       VITE_BUILD_VERSION: "0.1",
-      VITE_ORIENTATION: "portrait",
+      VITE_ORIENTATION: "landscape",
       VITE_MOUSE_CONTROLS: "false"
     }
   },

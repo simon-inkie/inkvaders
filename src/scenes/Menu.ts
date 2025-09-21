@@ -1,10 +1,15 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { getGameDimensions } from '../orientation';
+import { PlayerDataManager } from './PlayerData';
 
 export class MenuScene extends Phaser.Scene {
   private keys!: Phaser.Types.Input.Keyboard.CursorKeys;
   private startKey!: Phaser.Input.Keyboard.Key;
+  private leaderboardKey!: Phaser.Input.Keyboard.Key;
+  private playButton?: Phaser.GameObjects.Text;
+  private leaderboardButton?: Phaser.GameObjects.Text;
+  private playerInfoText?: Phaser.GameObjects.Text;
 
   constructor() {
     super({ key: 'Menu' });
@@ -15,7 +20,7 @@ export class MenuScene extends Phaser.Scene {
     const { width, height } = dimensions;
 
     // Immediately start Game scene for dev/testing
-    //this.scene.start('Game');
+   // this.scene.start('Leaderboard');
     //return;
 
     // Title - Classic retro style
@@ -26,16 +31,57 @@ export class MenuScene extends Phaser.Scene {
     });
     title.setOrigin(0.5);
 
-    // Subtitle - retro instructions
-    const subtitle = this.add.text(width / 2, height / 2, 'PRESS ENTER TO START', {
-      fontSize: '24px',
-      color: '#ffffff',
-      fontFamily: 'monospace'
-    });
-    subtitle.setOrigin(0.5);
+    // Player info
+    const playerData = PlayerDataManager.getPlayerData();
+    if (playerData) {
+      this.playerInfoText = this.add.text(width / 2, height / 2 - 50, 
+        `Welcome back, ${playerData.name}!\nBest Score: ${PlayerDataManager.getTopScore().toLocaleString()}`, {
+        fontSize: '16px',
+        color: '#00ff88',
+        fontFamily: 'monospace',
+        align: 'center'
+      }).setOrigin(0.5);
+    }
 
-    // Classic score info with sprites - evenly spaced
-    const scoreY = height / 2 + 80;
+    // Play button
+    this.playButton = this.add.text(width / 2, height / 2, 'PLAY GAME', {
+      fontSize: '28px',
+      color: '#00ff00',
+      fontFamily: 'monospace',
+      backgroundColor: '#003300',
+      padding: { x: 20, y: 10 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    // Leaderboard button
+    this.leaderboardButton = this.add.text(width / 2, height / 2 + 60, 'LEADERBOARD', {
+      fontSize: '20px',
+      color: '#ffffff',
+      fontFamily: 'monospace',
+      backgroundColor: '#333333',
+      padding: { x: 16, y: 8 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    // Button hover effects
+    this.playButton.on('pointerover', () => this.playButton?.setTint(0xcccccc));
+    this.playButton.on('pointerout', () => this.playButton?.clearTint());
+    this.leaderboardButton.on('pointerover', () => this.leaderboardButton?.setTint(0xcccccc));
+    this.leaderboardButton.on('pointerout', () => this.leaderboardButton?.clearTint());
+
+    // Button actions
+    this.playButton.on('pointerdown', () => this.startGame());
+    this.leaderboardButton.on('pointerdown', () => this.showLeaderboard());
+
+    // Blinking effect for play button
+    this.tweens.add({
+      targets: this.playButton,
+      alpha: 0.7,
+      duration: 1000,
+      yoyo: true,
+      repeat: -1
+    });
+
+    // Classic score info with sprites - moved down to make room
+    const scoreY = height / 2 + 120;
     
     // Green invader = 30 PTS (left)
     this.add.sprite(width / 2 - 170, scoreY, 'invader_green_1');
@@ -61,14 +107,13 @@ export class MenuScene extends Phaser.Scene {
       fontFamily: 'monospace'
     }).setOrigin(0, 0.5);
 
-    // Blinking effect for subtitle
-    this.tweens.add({
-      targets: subtitle,
-      alpha: 0.3,
-      duration: 1000,
-      yoyo: true,
-      repeat: -1
-    });
+
+    // Keyboard instructions
+    this.add.text(width / 2, height - 50, 'ENTER=Play | L=Leaderboard', {
+      fontSize: '14px',
+      color: '#888888',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
 
     // Version info
     this.add.text(width - 10, height - 10, `v${CONFIG.BUILD_VERSION}`, {
@@ -80,23 +125,29 @@ export class MenuScene extends Phaser.Scene {
     // Input setup
     this.keys = this.input.keyboard!.createCursorKeys();
     this.startKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+    this.leaderboardKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.L);
 
-    // Handle input
-    this.startKey.on('down', () => {
-      this.scene.start('Game');
-    });
-
-    // Mouse/touch controls (only if enabled)
-    if (CONFIG.MOUSE_CONTROLS) {
-      this.input.on('pointerdown', () => {
-        this.scene.start('Game');
-      });
-    }
+    // Handle keyboard input
+    this.startKey.on('down', () => this.startGame());
+    this.leaderboardKey.on('down', () => this.showLeaderboard());
 
     console.log('Menu scene loaded');
   }
 
   update() {
     // Could add attract mode animations here
+  }
+
+  startGame() {
+    // Check if player needs to register first
+    if (!PlayerDataManager.hasPlayerData()) {
+      this.scene.start('PlayerData');
+    } else {
+      this.scene.start('Game');
+    }
+  }
+
+  showLeaderboard() {
+    this.scene.start('Leaderboard');
   }
 }

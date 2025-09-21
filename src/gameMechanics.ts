@@ -189,43 +189,195 @@ export const WEAPON_DROP_SYSTEM = {
   }
 };
 
-export const WEAPON_TYPES = {
-  basic: {
-    name: 'Basic Cannon',
-    firePowerCost: 15,
-    minFireDelay: 200,
-    bulletSpeed: 300,
-    bulletCount: 1,
-    duration: 0 // Permanent
-  } as WeaponConfig,
+// Enhanced weapon definition interface
+export interface WeaponDefinition {
+  id: string;
+  name: string;
+  rarity: 'common' | 'uncommon' | 'rare' | 'legendary';
+  duration: number; // milliseconds, 0 = charge-based
+  charges?: number; // for charge-based weapons
+  barColor: number; // hex color for UI
+  description: string;
+  implementation: string; // method name to call in GameScene
+  // Firing stats
+  firePowerCost?: number;
+  minFireDelay?: number;
+  bulletSpeed?: number;
+  bulletCount?: number;
+  special?: string;
+}
 
-  rapidFire: {
-    name: 'Rapid Fire',
-    firePowerCost: 10,   // Cheaper shots
-    minFireDelay: 100,   // Twice as fast
-    bulletSpeed: 300,
-    bulletCount: 1,
-    duration: 10000,     // 10 seconds
-    special: 'reduced_cost'
-  } as WeaponConfig,
+export const WEAPON_SYSTEM = {
+  // === PRIMARY WEAPONS (duration-based) ===
+  fullAuto: {
+    id: 'fullAuto',
+    name: 'Full Auto',
+    rarity: 'common',
+    duration: 10000, // 10 seconds
+    barColor: 0x00ff00,
+    description: 'Rapid continuous fire while held',
+    implementation: 'activateFullAutoPowerUp',
+    firePowerCost: 8,
+    minFireDelay: 100
+  } as WeaponDefinition,
+
+  burst: {
+    id: 'burst',
+    name: 'Burst Fire',
+    rarity: 'common',
+    duration: 12000, // 12 seconds
+    barColor: 0x0088ff,
+    description: '3-shot burst per trigger',
+    implementation: 'activateBurstPowerUp',
+    firePowerCost: 20,
+    bulletCount: 3
+  } as WeaponDefinition,
 
   spread: {
+    id: 'spread',
     name: 'Spread Shot',
-    firePowerCost: 25,   // More expensive
-    minFireDelay: 300,   // Slightly slower
-    bulletSpeed: 280,
-    bulletCount: 3,      // Triple shot
-    duration: 8000,      // 8 seconds
-    special: 'multi_bullet'
-  } as WeaponConfig,
+    rarity: 'uncommon',
+    duration: 8000, // 8 seconds
+    barColor: 0xff8800,
+    description: 'Fires 3 bullets in a spread',
+    implementation: 'activateSpreadPowerUp',
+    firePowerCost: 25,
+    bulletCount: 3,
+    special: 'spread_pattern'
+  } as WeaponDefinition,
 
-  powerBlast: {
-    name: 'Power Blast',
-    firePowerCost: 40,   // Very expensive
-    minFireDelay: 500,   // Much slower
-    bulletSpeed: 350,    // Faster bullets
-    bulletCount: 1,
-    duration: 6000,      // 6 seconds
-    special: 'piercing'  // Goes through multiple aliens
-  } as WeaponConfig
+  piercing: {
+    id: 'piercing',
+    name: 'Piercing Shot',
+    rarity: 'uncommon',
+    duration: 8000,
+    barColor: 0xff4400,
+    description: 'Bullets pierce through multiple enemies',
+    implementation: 'activatePiercingPowerUp',
+    firePowerCost: 20,
+    special: 'piercing'
+  } as WeaponDefinition,
+
+  homing: {
+    id: 'homing',
+    name: 'Homing Missiles',
+    rarity: 'rare',
+    duration: 6000,
+    barColor: 0x8800ff,
+    description: 'Missiles track nearest enemy',
+    implementation: 'activateHomingPowerUp',
+    firePowerCost: 30,
+    special: 'homing'
+  } as WeaponDefinition,
+
+  // === SECONDARY WEAPONS (charge-based) ===
+  lightningChain: {
+    id: 'lightningChain',
+    name: 'Lightning Chain',
+    rarity: 'rare',
+    duration: 0, // charge-based
+    charges: 3,
+    barColor: 0x00ffff,
+    description: 'Lightning jumps between enemies',
+    implementation: 'activateLightningChainPowerUp'
+  } as WeaponDefinition,
+
+  nuke: {
+    id: 'nuke',
+    name: 'Nuclear Strike',
+    rarity: 'rare',
+    duration: 0, // charge-based
+    charges: 2,
+    barColor: 0xff4400,
+    description: 'Massive area damage',
+    implementation: 'activateNukePowerUp'
+  } as WeaponDefinition,
+
+  teleportStrike: {
+    id: 'teleportStrike',
+    name: 'Teleport Strike',
+    rarity: 'rare',
+    duration: 0,
+    charges: 4,
+    barColor: 0xff00ff,
+    description: 'Instant hit on target enemy',
+    implementation: 'activateTeleportStrikePowerUp'
+  } as WeaponDefinition,
+
+  // === SHIELD/DEFENSIVE WEAPONS ===
+  energyShield: {
+    id: 'energyShield',
+    name: 'Energy Shield',
+    rarity: 'common',
+    duration: 15000, // 15 seconds
+    barColor: 0x00ff88,
+    description: 'Absorbs incoming damage',
+    implementation: 'activateEnergyShieldPowerUp'
+  } as WeaponDefinition,
+
+  reflectShield: {
+    id: 'reflectShield',
+    name: 'Reflect Shield',
+    rarity: 'uncommon',
+    duration: 10000,
+    barColor: 0x88ff00,
+    description: 'Reflects bullets back at enemies',
+    implementation: 'activateReflectShieldPowerUp'
+  } as WeaponDefinition,
+
+  phaseShield: {
+    id: 'phaseShield',
+    name: 'Phase Shield',
+    rarity: 'rare',
+    duration: 8000,
+    barColor: 0x4400ff,
+    description: 'Become intangible to enemy fire',
+    implementation: 'activatePhaseShieldPowerUp'
+  } as WeaponDefinition,
+
+  // === UTILITY WEAPONS ===
+  barrierRegen: {
+    id: 'barrierRegen',
+    name: 'Barrier Repair',
+    rarity: 'uncommon',
+    duration: 0, // instant effect
+    barColor: 0x888888,
+    description: 'Instantly repairs all barriers',
+    implementation: 'activateBarrierRegenPowerUp'
+  } as WeaponDefinition,
+
+  // === LEGENDARY WEAPONS ===
+  timeFreeze: {
+    id: 'timeFreeze',
+    name: 'Time Freeze',
+    rarity: 'legendary',
+    duration: 0,
+    charges: 1,
+    barColor: 0xffdd00,
+    description: 'Freezes all enemies for 5 seconds',
+    implementation: 'activateTimeFreezePowerUp'
+  } as WeaponDefinition,
+
+  // Weapon rarity distribution
+  rarityDistribution: {
+    common: ['fullAuto', 'burst', 'energyShield'],
+    uncommon: ['spread', 'piercing', 'reflectShield', 'barrierRegen'],
+    rare: ['homing', 'lightningChain', 'nuke', 'teleportStrike', 'phaseShield'],
+    legendary: ['timeFreeze']
+  },
+
+  // Helper methods
+  getWeaponsByRarity(rarity: string): WeaponDefinition[] {
+    const weaponIds = this.rarityDistribution[rarity as keyof typeof this.rarityDistribution] || [];
+    return weaponIds.map(id => this[id as keyof typeof this] as WeaponDefinition).filter(w => w);
+  },
+
+  getRandomWeaponOfRarity(rarity: string): WeaponDefinition | null {
+    const weapons = this.getWeaponsByRarity(rarity);
+    return weapons.length > 0 ? weapons[Math.floor(Math.random() * weapons.length)] : null;
+  },
+
+  getWeaponById(id: string): WeaponDefinition | null {
+    return (this[id as keyof typeof this] as WeaponDefinition) || null;
+  }
 };

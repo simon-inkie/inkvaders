@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { getGameDimensions, getPlayerPosition, getInvaderFormation, getUIPositions } from '../orientation';
-import { GAME_MECHANICS, GameMechanics, WEAPON_DROP_SYSTEM } from '../gameMechanics';
+import { GAME_MECHANICS, GameMechanics, WEAPON_DROP_SYSTEM, WEAPON_SYSTEM, WeaponDefinition } from '../gameMechanics';
 
 export class GameScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
@@ -29,7 +29,7 @@ export class GameScene extends Phaser.Scene {
   private reduceAliensKey!: Phaser.Input.Keyboard.Key; // Debug reduce aliens
   private weaponDropKey!: Phaser.Input.Keyboard.Key; // Debug weapon drop
   private secondaryFireKey!: Phaser.Input.Keyboard.Key; // X for secondary weapons
-  private shieldKey!: Phaser.Input.Keyboard.Key; // Z for shield abilities
+  // Shield abilities now use weapon slot system
   
   // Cutscene text elements
   private cutsceneWaveText?: Phaser.GameObjects.Text;
@@ -52,6 +52,7 @@ export class GameScene extends Phaser.Scene {
   // Wave management
   private waveTransitionInProgress = false;
   private cutsceneActive = false;
+  private gameStarted = false; // Prevent win condition check before first wave
   
   // Power/Energy system
   private maxPower = GAME_MECHANICS.power.maxPower;
@@ -60,25 +61,50 @@ export class GameScene extends Phaser.Scene {
   private powerBarBg!: Phaser.GameObjects.Graphics;
   private powerBarFill!: Phaser.GameObjects.Graphics;
 
-  // Add to class fields:
-  private activePowerUp: string | null = null;
-  private powerUpTimer: Phaser.Time.TimerEvent | null = null;
+  // Weapon slot system
+  private primaryWeapon: string | null = null;    // fullAuto, burst, spread, piercing, homing
+  private secondaryWeapon: string | null = null;  // lightningChain, nuke, teleportStrike
+  private activeShield: string | null = null;     // energyShield, reflectShield, phaseShield
+  
+  private primaryTimer: Phaser.Time.TimerEvent | null = null;
+  private secondaryTimer: Phaser.Time.TimerEvent | null = null;
+  private shieldTimer: Phaser.Time.TimerEvent | null = null;
+  
   private powerUpUI?: Phaser.GameObjects.Text;
   private lightningChainCharges: number = 0;
-  private burstCount: number = 0;
   private nukeCharges: number = 0;
+  private teleportStrikeCharges: number = 0;
+  // burstCount no longer needed with new weapon system
+  
+  private primaryGlow?: Phaser.GameObjects.Graphics;
+  private secondaryGlow?: Phaser.GameObjects.Graphics;
+  private shieldGlow?: Phaser.GameObjects.Graphics;
+  
+  // Shield progress bar under player
+  private shieldProgressBar?: Phaser.GameObjects.Graphics;
+  
+  // Legacy support
+  private get activePowerUp(): string | null {
+    return this.primaryWeapon || this.secondaryWeapon;
+  }
   
   // Weapon UI elements
   private primaryWeaponBarBg?: Phaser.GameObjects.Graphics;
   private primaryWeaponBarFill?: Phaser.GameObjects.Graphics;
-  private primaryWeaponLabel?: Phaser.GameObjects.Text; // "PRIMARY:" label
+  // Primary weapon label not currently used
   private primaryWeaponText?: Phaser.GameObjects.Text;  // Weapon name
+  private primaryWeaponLabel?: Phaser.GameObjects.Text;  // Weapon name
   private secondaryWeaponBarBg?: Phaser.GameObjects.Graphics;
   private secondaryWeaponBarFill?: Phaser.GameObjects.Graphics;
-  private secondaryWeaponLabel?: Phaser.GameObjects.Text; // "SECONDARY:" label
+  // Secondary weapon label not currently used
   private secondaryWeaponText?: Phaser.GameObjects.Text;  // Weapon name
-  private devPrimaryWeapons = ['fullAuto', 'burst'];
-  private devSecondaryWeapons = ['lightningChain', 'nuke'];
+  private secondaryWeaponLabel?: Phaser.GameObjects.Text;  // Weapon name
+  private devPrimaryWeapons = ['fullAuto', 'burst', 'spread', 'piercing', 'homing'];
+  private devSecondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike'];
+  private devShieldWeapons = ['energyShield', 'reflectShield', 'phaseShield'];
+  private devUtilityWeapons = ['barrierRegen', 'timeFreeze'];
+  private devShieldIndex = 0;
+  private devUtilityIndex = 0;
   private devPrimaryIndex = 0;
   private devSecondaryIndex = 0;
   private devWeaponUI?: Phaser.GameObjects.Text;
@@ -92,13 +118,43 @@ export class GameScene extends Phaser.Scene {
     this.score = 0;
     this.lives = GAME_MECHANICS.player.startingLives;
     this.wave = 1;
-    this.activePowerUp = null;
-    this.powerUpTimer = null;
+    
+    // Reset weapon slots
+    this.primaryWeapon = null;
+    this.secondaryWeapon = null;
+    this.activeShield = null;
+    
+    // Reset timers
+    this.primaryTimer = null;
+    this.secondaryTimer = null;
+    this.shieldTimer = null;
+    
     if (this.powerUpUI) this.powerUpUI.destroy();
     this.powerUpUI = this.add.text(16, 100, '', { fontSize: '20px', color: '#ffff00', fontFamily: 'monospace' }).setDepth(1000);
+    
+    // Reset charges
     this.lightningChainCharges = 0;
-    this.burstCount = 0;
     this.nukeCharges = 0;
+    this.teleportStrikeCharges = 0;
+    // burstCount no longer needed
+    
+    // Clean up weapon glows and shield UI
+    if (this.primaryGlow) {
+      this.primaryGlow.destroy();
+      this.primaryGlow = undefined;
+    }
+    if (this.secondaryGlow) {
+      this.secondaryGlow.destroy();
+      this.secondaryGlow = undefined;
+    }
+    if (this.shieldGlow) {
+      this.shieldGlow.destroy();
+      this.shieldGlow = undefined;
+    }
+    if (this.shieldProgressBar) {
+      this.shieldProgressBar.destroy();
+      this.shieldProgressBar = undefined;
+    }
 
     // Dev weapon UI
     if (this.devWeaponUI) this.devWeaponUI.destroy();
@@ -106,13 +162,31 @@ export class GameScene extends Phaser.Scene {
   // Dev hotkeys
   this.input.keyboard!.on('keydown-ONE', () => {
     const weapon = this.devPrimaryWeapons[this.devPrimaryIndex];
-    if (weapon === 'fullAuto') this.activateFullAutoPowerUp();
-    else if (weapon === 'burst') this.activateBurstPowerUp();
+    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+    if (weaponDef) {
+      this.activatePrimaryWeapon(weapon, weaponDef);
+    }
   });
   this.input.keyboard!.on('keydown-TWO', () => {
     const weapon = this.devSecondaryWeapons[this.devSecondaryIndex];
-    if (weapon === 'lightningChain') this.activateLightningChainPowerUp();
-    else if (weapon === 'nuke') this.activateNukePowerUp();
+    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+    if (weaponDef) {
+      this.activateSecondaryWeapon(weapon, weaponDef);
+    }
+  });
+  this.input.keyboard!.on('keydown-THREE', () => {
+    const weapon = this.devShieldWeapons[this.devShieldIndex];
+    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+    if (weaponDef) {
+      this.activateShieldWeapon(weapon, weaponDef);
+    }
+  });
+  this.input.keyboard!.on('keydown-FOUR', () => {
+    const weapon = this.devUtilityWeapons[this.devUtilityIndex];
+    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+    if (weaponDef) {
+      this.activateUtilityWeapon(weapon, weaponDef);
+    }
   });
     this.input.keyboard!.on('keydown-Q', () => {
       this.devPrimaryIndex = (this.devPrimaryIndex - 1 + this.devPrimaryWeapons.length) % this.devPrimaryWeapons.length;
@@ -128,6 +202,26 @@ export class GameScene extends Phaser.Scene {
     });
     this.input.keyboard!.on('keydown-C', () => {
       this.devSecondaryIndex = (this.devSecondaryIndex + 1) % this.devSecondaryWeapons.length;
+      this.updateDevWeaponUI();
+    });
+    
+    // Shield weapon cycling (A/D keys)
+    this.input.keyboard!.on('keydown-A', () => {
+      this.devShieldIndex = (this.devShieldIndex - 1 + this.devShieldWeapons.length) % this.devShieldWeapons.length;
+      this.updateDevWeaponUI();
+    });
+    this.input.keyboard!.on('keydown-D', () => {
+      this.devShieldIndex = (this.devShieldIndex + 1) % this.devShieldWeapons.length;
+      this.updateDevWeaponUI();
+    });
+    
+    // Utility weapon cycling (R/F keys)
+    this.input.keyboard!.on('keydown-R', () => {
+      this.devUtilityIndex = (this.devUtilityIndex - 1 + this.devUtilityWeapons.length) % this.devUtilityWeapons.length;
+      this.updateDevWeaponUI();
+    });
+    this.input.keyboard!.on('keydown-F', () => {
+      this.devUtilityIndex = (this.devUtilityIndex + 1) % this.devUtilityWeapons.length;
       this.updateDevWeaponUI();
     });
     this.updateDevWeaponUI();
@@ -156,8 +250,7 @@ export class GameScene extends Phaser.Scene {
     this.meteors = this.physics.add.group();
     this.meteorTrails = this.add.group();
 
-    // Create invader formation and barriers
-    this.createInvaders();
+    // Create barriers (invaders will be created by the Wave 1 cutscene)
     this.createBarriers();
 
     // Setup input
@@ -169,7 +262,7 @@ export class GameScene extends Phaser.Scene {
     this.reduceAliensKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R); // R for Reduce aliens
     this.weaponDropKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W); // W for Weapon drop
     this.secondaryFireKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.X); // X for secondary weapons
-    this.shieldKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.Z); // Z for shield abilities
+    // Shield abilities now use weapon slot system (dev keys A/D + 3)
 
     // Setup mouse controls (only if enabled)
     if (CONFIG.MOUSE_CONTROLS) {
@@ -206,6 +299,11 @@ export class GameScene extends Phaser.Scene {
     
     // Create weapon UI
     this.createWeaponUI();
+
+    // Show Wave 1 cutscene after a brief delay (don't increment wave counter)
+    this.time.delayedCall(500, () => {
+      this.showWaveCutscene(true); // Pass true to indicate this is the initial wave
+    });
 
     console.log('Game scene loaded');
   }
@@ -445,9 +543,25 @@ export class GameScene extends Phaser.Scene {
     // Power regeneration
     this.handlePowerRegeneration();
 
-    // Clean up bullets that go off screen
+    // Clean up bullets that go off screen and handle homing
     this.bullets.children.entries.forEach((bullet) => {
       const b = bullet as Phaser.Physics.Arcade.Sprite;
+      
+      // Handle homing bullets
+      if (b.getData('isHomingBullet')) {
+        const target = b.getData('homingTarget') as Phaser.Physics.Arcade.Sprite;
+        if (target && target.active) {
+          // Calculate direction to target
+          const angle = Phaser.Math.Angle.Between(b.x, b.y, target.x, target.y);
+          const speed = CONFIG.BULLET_SPEED;
+          b.setVelocity(Math.cos(angle) * speed, Math.sin(angle) * speed);
+        } else {
+          // Find new target if current one is gone
+          const newTarget = this.findNearestInvader(b);
+          b.setData('homingTarget', newTarget);
+        }
+      }
+      
       if (b.y < 0) {
         // Check if it's a nuke missile hitting the top
         if (b.getData('isNukeMissile')) {
@@ -481,8 +595,8 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // Check win condition
-    if (this.invaders.children.size === 0 && !this.waveTransitionInProgress) {
+    // Check win condition (only after game has started)
+    if (this.gameStarted && this.invaders.children.size === 0 && !this.waveTransitionInProgress) {
       console.log('All invaders destroyed - triggering next wave');
       this.nextWave();
     }
@@ -538,18 +652,28 @@ export class GameScene extends Phaser.Scene {
 
   // Secondary weapons (X)
   if (Phaser.Input.Keyboard.JustDown(this.secondaryFireKey)) {
-    if (this.activePowerUp === 'lightningChain' && this.lightningChainCharges > 0) {
+    if (this.secondaryWeapon === 'lightningChain' && this.lightningChainCharges > 0) {
       this.triggerLightningChain();
       this.lightningChainCharges--;
       if (this.lightningChainCharges <= 0) {
-        this.activePowerUp = null;
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
-    } else if (this.activePowerUp === 'nuke' && this.nukeCharges > 0) {
+    } else if (this.secondaryWeapon === 'nuke' && this.nukeCharges > 0) {
       this.triggerNuke();
       this.nukeCharges--;
       if (this.nukeCharges <= 0) {
-        this.activePowerUp = null;
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'teleportStrike' && this.teleportStrikeCharges > 0) {
+      this.triggerTeleportStrike();
+      this.teleportStrikeCharges--;
+      if (this.teleportStrikeCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
     }
@@ -557,6 +681,23 @@ export class GameScene extends Phaser.Scene {
 
     // Update weapon UI
     this.updateWeaponUI();
+
+    // Update weapon glow positions to follow player
+    if (this.primaryGlow) {
+      this.primaryGlow.x = this.player.x;
+      this.primaryGlow.y = this.player.y;
+    }
+    if (this.secondaryGlow) {
+      this.secondaryGlow.x = this.player.x;
+      this.secondaryGlow.y = this.player.y;
+    }
+    if (this.shieldGlow) {
+      this.shieldGlow.x = this.player.x;
+      this.shieldGlow.y = this.player.y;
+    }
+    
+    // Update shield progress bar
+    this.updateShieldProgressBar();
 
     // Dev hotkeys
     if (Phaser.Input.Keyboard.JustDown(this.fireKey)) { // Primary power-up
@@ -598,10 +739,73 @@ export class GameScene extends Phaser.Scene {
   }
 
   fireBullet() {
+    // Use primary weapon if available
+    if (this.primaryWeapon === 'spread') {
+      this.fireSpreadBullets();
+    } else if (this.primaryWeapon === 'piercing') {
+      this.firePiercingBullet();
+    } else if (this.primaryWeapon === 'homing') {
+      this.fireHomingBullet();
+    } else if (this.primaryWeapon === 'burst') {
+      this.triggerBurstFire();
+    } else {
+      // Normal bullet (or fullAuto handled in update loop)
+      const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
+      this.bullets.add(bullet);
+      bullet.setVelocityY(-CONFIG.BULLET_SPEED);
+      bullet.body.setSize(4, 10);
+    }
+  }
+
+  fireSpreadBullets() {
+    // Fire 3 bullets in a spread pattern
+    const angles = [-0.3, 0, 0.3]; // Radians for spread
+    angles.forEach(angle => {
+      const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
+      bullet.setTint(0xff8800); // Orange tint for spread bullets
+      this.bullets.add(bullet);
+      
+      const velocityX = Math.sin(angle) * CONFIG.BULLET_SPEED;
+      const velocityY = -Math.cos(angle) * CONFIG.BULLET_SPEED;
+      bullet.setVelocity(velocityX, velocityY);
+      bullet.body.setSize(4, 10);
+    });
+  }
+
+  firePiercingBullet() {
     const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
+    bullet.setTint(0xff4400); // Red tint for piercing bullets
+    bullet.setScale(1.3); // Slightly bigger
+    bullet.setData('isPiercingBullet', true);
+    this.bullets.add(bullet);
+    bullet.setVelocityY(-CONFIG.BULLET_SPEED * 1.1); // Slightly faster
+    bullet.body.setSize(4, 10);
+  }
+
+  fireHomingBullet() {
+    const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
+    bullet.setTint(0x8800ff); // Purple tint for homing bullets
+    bullet.setData('isHomingBullet', true);
+    bullet.setData('homingTarget', this.findNearestInvader(bullet));
     this.bullets.add(bullet);
     bullet.setVelocityY(-CONFIG.BULLET_SPEED);
-    bullet.body.setSize(4, 10); // Set collision box
+    bullet.body.setSize(4, 10);
+  }
+
+  findNearestInvader(bullet: Phaser.Physics.Arcade.Sprite): Phaser.Physics.Arcade.Sprite | null {
+    let nearest: Phaser.Physics.Arcade.Sprite | null = null;
+    let nearestDistance = Infinity;
+
+    this.invaders.children.entries.forEach(invader => {
+      const inv = invader as Phaser.Physics.Arcade.Sprite;
+      const distance = Phaser.Math.Distance.Between(bullet.x, bullet.y, inv.x, inv.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = inv;
+      }
+    });
+
+    return nearest;
   }
 
   handlePowerRegeneration() {
@@ -652,9 +856,6 @@ export class GameScene extends Phaser.Scene {
       return; // Nuke handles all destruction and scoring
     }
     
-    // Normal bullet hit
-    bulletSprite.destroy();
-    
     // Get points from invader data
     const points = inv.getData('points') || 10;
     
@@ -665,6 +866,11 @@ export class GameScene extends Phaser.Scene {
     
     this.score += points;
     this.scoreText.setText(`Score: ${this.score}`);
+    
+    // Check if this is a piercing bullet - don't destroy it
+    if (!bulletSprite.getData('isPiercingBullet')) {
+      bulletSprite.destroy();
+    }
     
     // Debug: Log remaining invader count
     console.log(`Invader destroyed! Remaining: ${this.invaders.children.size}`);
@@ -722,7 +928,47 @@ export class GameScene extends Phaser.Scene {
   }
 
   playerHitByBullet(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
-    (bullet as Phaser.GameObjects.GameObject).destroy();
+    const bulletSprite = bullet as Phaser.Physics.Arcade.Sprite;
+    
+    // Check if phase shield is active (intangible - bullets pass through)
+    if (this.activeShield === 'phaseShield') {
+      console.log('👻 Bullet passed through phase shield!');
+      // Don't destroy bullet, don't damage player - bullet continues
+      return;
+    }
+    
+    // Check if reflect shield is active
+    if (this.activeShield === 'reflectShield') {
+      // Reflect the bullet back at aliens
+      bulletSprite.setVelocityY(-Math.abs(bulletSprite.body?.velocity.y || 300)); // Reverse direction
+      bulletSprite.setTint(0x88ff00); // Green tint for reflected bullet
+      // Convert to player bullet so it damages aliens
+      this.alienBullets.remove(bulletSprite);
+      this.bullets.add(bulletSprite);
+      console.log('🔄 Bullet reflected!');
+      return; // Don't damage player
+    }
+    
+    // Check if energy shield is active (absorbs damage)
+    if (this.activeShield === 'energyShield') {
+      bulletSprite.destroy();
+      console.log('🛡️ Bullet absorbed by energy shield!');
+      
+      // Show shield absorption effect
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 40, 0x00ff88, 0.6);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 1.5,
+        scaleY: 1.5,
+        alpha: 0,
+        duration: 300,
+        onComplete: () => shieldFlash.destroy()
+      });
+      
+      return; // Don't damage player
+    }
+    
+    bulletSprite.destroy();
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
     // Flash lives indicator
@@ -750,6 +996,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   playerHit(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, _invader: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
+    // Check shields
+    if (this.activeShield === 'phaseShield') {
+      console.log('👻 Invader passed through phase shield!');
+      return; // No damage
+    }
+    
+    if (this.activeShield === 'energyShield') {
+      console.log('🛡️ Invader collision absorbed by energy shield!');
+      // Show shield absorption effect
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 50, 0x00ff88, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+      return; // No damage
+    }
+    
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
     
@@ -798,7 +1065,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  showWaveCutscene() {
+  showWaveCutscene(isInitialWave: boolean = false) {
     // Clear any existing cutscene text first
     if (this.cutsceneWaveText) {
       this.cutsceneWaveText.destroy();
@@ -848,16 +1115,19 @@ export class GameScene extends Phaser.Scene {
         this.cutsceneReadyText = undefined;
       }
       
-      // Clear existing invaders before creating new ones
-      this.invaders.children.entries.forEach((invader) => {
-        invader.destroy();
-      });
+      // Clear existing invaders before creating new ones (but not for initial wave)
+      if (!isInitialWave) {
+        this.invaders.children.entries.forEach((invader) => {
+          invader.destroy();
+        });
+      }
       
       this.createInvaders();
       
       // Reset the wave transition flags
       this.waveTransitionInProgress = false;
       this.cutsceneActive = false; // Re-enable firing
+      this.gameStarted = true; // Now allow win condition checks
     });
   }
 
@@ -1169,12 +1439,15 @@ export class GameScene extends Phaser.Scene {
     const crate = this.physics.add.sprite(x, y, crateTexture);
     this.weaponDrops.add(crate);
     
-    // Set up crate physics for gentle falling
-    crate.body.setGravityY(100); // Add gravity to make it fall
+    // Set up crate physics for gentle falling with variable speed
+    const baseSpeed = WEAPON_DROP_SYSTEM.delivery.parachuteSpeed; // 40
+    const speedVariation = Phaser.Math.Between(baseSpeed, baseSpeed * 2.5); // 40-100 range
+    
+    crate.body.setGravityY(100 + Phaser.Math.Between(0, 50)); // Variable gravity
     crate.setCollideWorldBounds(true);
     crate.setBounce(0.1);
-    crate.setDrag(30); // Air resistance
-    crate.setMaxVelocity(WEAPON_DROP_SYSTEM.delivery.parachuteSpeed, WEAPON_DROP_SYSTEM.delivery.parachuteSpeed);
+    crate.setDrag(30 + Phaser.Math.Between(-10, 20)); // Variable air resistance
+    crate.setMaxVelocity(speedVariation, speedVariation);
     
     // Set crate data
     crate.setData('rarity', rarity);
@@ -1236,6 +1509,10 @@ export class GameScene extends Phaser.Scene {
     const meteor = this.physics.add.sprite(startX, -50, 'meteor');
     this.meteors.add(meteor); // Add to group first
     
+    // Make meteor immune to bullets - disable physics body entirely
+    meteor.setData('isMeteor', true);
+    meteor.body.setEnable(false); // Disable physics collisions completely
+    
     // Calculate velocity to hit target area
     const angle = Phaser.Math.Angle.Between(startX, -50, targetX, targetY);
     const velocityX = Math.cos(angle) * WEAPON_DROP_SYSTEM.delivery.meteorSpeed;
@@ -1255,10 +1532,12 @@ export class GameScene extends Phaser.Scene {
     // When meteor hits ground, create weapon drop
     const impactTime = Math.abs((targetY + 50) / velocityY) * 1000;
     this.time.delayedCall(impactTime, () => {
-      if (meteor.active) {
+      if (meteor && meteor.active && meteor.scene) {
         console.log(`Meteor impact! Creating weapon crate at ${meteor.x}, ${meteor.y}`);
         this.createMeteorImpact(meteor.x, meteor.y, rarity);
         meteor.destroy();
+      } else {
+        console.log('Meteor timer fired but meteor was already destroyed');
       }
     });
   }
@@ -1268,20 +1547,29 @@ export class GameScene extends Phaser.Scene {
     const trailTimer = this.time.addEvent({
       delay: 50,
       callback: () => {
-        if (meteor.active) {
-          const trail = this.add.sprite(meteor.x, meteor.y, 'meteor_trail');
-          trail.setAlpha(0.8);
-          trail.setScale(Phaser.Math.FloatBetween(0.5, 1.0));
-          this.meteorTrails.add(trail);
-          
-          // Fade out trail particle
-          this.tweens.add({
-            targets: trail,
-            alpha: 0,
-            scale: 0.2,
-            duration: 500,
-            onComplete: () => trail.destroy()
-          });
+        if (meteor && meteor.active && meteor.scene) {
+          try {
+            const trail = this.add.sprite(meteor.x, meteor.y, 'meteor_trail');
+            trail.setAlpha(0.8);
+            trail.setScale(Phaser.Math.FloatBetween(0.5, 1.0));
+            this.meteorTrails.add(trail);
+            
+            // Fade out trail particle
+            this.tweens.add({
+              targets: trail,
+              alpha: 0,
+              scale: 0.2,
+              duration: 500,
+              onComplete: () => {
+                if (trail && trail.scene) {
+                  trail.destroy();
+                }
+              }
+            });
+          } catch (error) {
+            console.error('Error creating meteor trail:', error);
+            trailTimer.destroy();
+          }
         } else {
           trailTimer.destroy();
         }
@@ -1313,24 +1601,16 @@ export class GameScene extends Phaser.Scene {
     console.log(`Meteor impact created ${crateTexture} crate at PLAYER LEVEL: ${x}, ${playerGroundY}`);
   }
 
-  getRandomWeaponOfRarity(rarity: string): string {
-    const weaponsByRarity = {
-      common: ['burst', 'rapidFire', 'energyShield'],
-      uncommon: ['spread', 'piercing', 'barrierRegen', 'reflectShield'],
-      rare: ['homing', 'lightningChain', 'nuke', 'teleportStrike', 'phaseShield'],
-      legendary: ['timeFreeze']
-    };
-
-    const weapons = weaponsByRarity[rarity as keyof typeof weaponsByRarity] || weaponsByRarity.common;
-    return Phaser.Utils.Array.GetRandom(weapons);
+  getRandomWeaponOfRarity(rarity: string): WeaponDefinition | null {
+    return WEAPON_SYSTEM.getRandomWeaponOfRarity(rarity);
   }
 
   collectWeaponDrop(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, weaponDrop: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const drop = weaponDrop as Phaser.Physics.Arcade.Sprite;
-    const weaponType = drop.getData('weaponType');
+    const weaponDef = drop.getData('weaponType') as WeaponDefinition;
     const rarity = drop.getData('rarity');
     
-    console.log(`🎁 WEAPON COLLECTED! ${rarity} weapon: ${weaponType} at position ${drop.x}, ${drop.y}`);
+    console.log(`🎁 WEAPON COLLECTED! ${rarity} weapon: ${weaponDef?.name || 'Unknown'} at position ${drop.x}, ${drop.y}`);
     
     // Clean up parachute if it exists
     const parachute = drop.getData('parachute');
@@ -1348,9 +1628,10 @@ export class GameScene extends Phaser.Scene {
     // Create power-up collection effect
     this.createPowerUpEffect(drop.x, drop.y, rarity);
     
-    // Apply basic weapon effect (temporary visual feedback)
-    this.applyWeaponEffect(weaponType, rarity);
-    
+    // Apply weapon effect using new system
+    if (weaponDef) {
+      this.applyWeaponEffect(weaponDef, rarity);
+    }
 
     this.player.setAlpha(1);
     this.player.setVisible(true);
@@ -1359,39 +1640,19 @@ export class GameScene extends Phaser.Scene {
     drop.destroy();
   }
 
-  applyWeaponEffect(weaponType: string, rarity: string) {
+  applyWeaponEffect(weaponDef: WeaponDefinition, rarity: string) {
     // Show weapon collected message
     const dimensions = getGameDimensions();
     const message = this.add.text(dimensions.width / 2, dimensions.height / 2 - 100, 
-      `${rarity.toUpperCase()} WEAPON!\n${weaponType.toUpperCase()}`, {
+      `${rarity.toUpperCase()} WEAPON!\n${weaponDef.name.toUpperCase()}`, {
       fontSize: '24px',
       color: this.getWeaponColor(rarity),
       fontFamily: 'monospace',
       align: 'center'
     }).setOrigin(0.5);
 
-    // GLOW EFFECT: Add a blurred circle behind the player
-    const color = this.getWeaponColorHex(rarity);
-    const glow = this.add.graphics();
-    glow.fillStyle(color, 0.7);
-    glow.fillCircle(0, 0, 32);
-    glow.x = this.player.x;
-    glow.y = this.player.y;
-    glow.setDepth(this.player.depth - 1); // Behind player
-    glow.alpha = 0.7;
-    // Animate the glow to pulse and fade out
-    this.tweens.add({
-      targets: glow,
-      scaleX: 1.5,
-      scaleY: 1.5,
-      alpha: 0,
-      duration: 3000,
-      onUpdate: () => {
-        glow.x = this.player.x;
-        glow.y = this.player.y;
-      },
-      onComplete: () => glow.destroy()
-    });
+    // PERSISTENT GLOW EFFECT: Use weapon's bar color for duration
+    this.createWeaponGlow(weaponDef.barColor, weaponDef.duration > 0 ? weaponDef.duration : 30000, 'primary');
 
     // Fade out message
     this.tweens.add({
@@ -1402,24 +1663,8 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => message.destroy()
     });
 
-    // Basic temporary effect based on weapon type
-    switch(weaponType) {
-      case 'rapidFire':
-      case 'fullAuto':
-        this.activateFullAutoPowerUp();
-        break;
-      case 'spread':
-        console.log('🔀 Spread Shot activated for 8 seconds!');
-        break;
-      case 'energyShield':
-        console.log('🛡️ Energy Shield activated!');
-        break;
-      case 'lightningChain':
-        this.activateLightningChainPowerUp();
-        break;
-      default:
-        console.log(`⚡ ${weaponType} weapon activated!`);
-    }
+    // Determine which slot this weapon belongs to and activate it
+    this.assignWeaponToSlot(weaponDef);
   }
 
   getWeaponColor(rarity: string): string {
@@ -1545,49 +1790,192 @@ export class GameScene extends Phaser.Scene {
     console.log(`✨ Created power-up effect for ${rarity} weapon at ${x}, ${y}`);
   }
 
-  activateFullAutoPowerUp() {
-    if (this.powerUpTimer) this.powerUpTimer.remove(false);
-    this.activePowerUp = 'fullAuto';
-    this.powerUpTimer = this.time.delayedCall(10000, () => {
-      this.activePowerUp = null;
-      if (this.powerUpUI) this.powerUpUI.setText('');
+  assignWeaponToSlot(weaponDef: WeaponDefinition) {
+    const weaponId = weaponDef.id;
+    
+    // Define weapon categories
+    const primaryWeapons = ['fullAuto', 'burst', 'spread', 'piercing', 'homing'];
+    const secondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike'];
+    const shieldWeapons = ['energyShield', 'reflectShield', 'phaseShield'];
+    const utilityWeapons = ['barrierRegen', 'timeFreeze'];
+    
+    if (primaryWeapons.includes(weaponId)) {
+      this.activatePrimaryWeapon(weaponId, weaponDef);
+    } else if (secondaryWeapons.includes(weaponId)) {
+      this.activateSecondaryWeapon(weaponId, weaponDef);
+    } else if (shieldWeapons.includes(weaponId)) {
+      this.activateShieldWeapon(weaponId, weaponDef);
+    } else if (utilityWeapons.includes(weaponId)) {
+      this.activateUtilityWeapon(weaponId, weaponDef);
+    } else {
+      console.warn(`⚠️ Unknown weapon category for ${weaponId}`);
+    }
+  }
+
+  activatePrimaryWeapon(weaponId: string, weaponDef: WeaponDefinition) {
+    // Clear existing primary weapon and glow completely
+    if (this.primaryTimer) {
+      this.primaryTimer.remove(false);
+      this.primaryTimer = null;
+    }
+    if (this.primaryGlow) {
+      this.primaryGlow.destroy();
+      this.primaryGlow = undefined;
+    }
+    
+    this.primaryWeapon = weaponId;
+    console.log(`🔥 PRIMARY: ${weaponDef.name} activated for ${weaponDef.duration/1000}s`);
+    
+    // Create glow for primary weapon
+    this.createWeaponGlow(weaponDef.barColor, weaponDef.duration, 'primary');
+    
+    // Set timer to clear primary weapon
+    this.primaryTimer = this.time.delayedCall(weaponDef.duration, () => {
+      this.primaryWeapon = null;
+      this.clearWeaponGlow('primary');
+      this.primaryTimer = null;
+      console.log(`🔥 PRIMARY: ${weaponDef.name} expired`);
     });
   }
 
+  activateSecondaryWeapon(weaponId: string, weaponDef: WeaponDefinition) {
+    // Clear existing secondary weapon and glow completely
+    if (this.secondaryTimer) {
+      this.secondaryTimer.remove(false);
+      this.secondaryTimer = null;
+    }
+    if (this.secondaryGlow) {
+      this.secondaryGlow.destroy();
+      this.secondaryGlow = undefined;
+    }
+    
+    this.secondaryWeapon = weaponId;
+    
+    // Set charges based on weapon
+    if (weaponId === 'lightningChain') {
+      this.lightningChainCharges = weaponDef.charges || 3;
+    } else if (weaponId === 'nuke') {
+      this.nukeCharges = weaponDef.charges || 2;
+    } else if (weaponId === 'teleportStrike') {
+      this.teleportStrikeCharges = weaponDef.charges || 4;
+    }
+    
+    console.log(`⚡ SECONDARY: ${weaponDef.name} activated with ${weaponDef.charges} charges`);
+    
+    // Create glow for secondary weapon (offset position)
+    this.createWeaponGlow(weaponDef.barColor, 30000, 'secondary');
+  }
+
+  activateShieldWeapon(weaponId: string, weaponDef: WeaponDefinition) {
+    // Clear existing shield and glow completely
+    if (this.shieldTimer) {
+      this.shieldTimer.remove(false);
+      this.shieldTimer = null;
+    }
+    if (this.shieldGlow) {
+      this.shieldGlow.destroy();
+      this.shieldGlow = undefined;
+    }
+    
+    // Clear any existing shield effects
+    this.player.setAlpha(1);
+    this.player.clearTint();
+    this.clearShieldProgressBar();
+    
+    this.activeShield = weaponId;
+    console.log(`🛡️ SHIELD: ${weaponDef.name} activated for ${weaponDef.duration/1000}s`);
+    
+    // Apply visual effects based on shield type
+    if (weaponId === 'phaseShield') {
+      this.player.setAlpha(0.6);
+      this.player.setTint(0x4400ff);
+      this.tweens.add({
+        targets: this.player,
+        alpha: { from: 0.4, to: 0.8 },
+        duration: 200,
+        yoyo: true,
+        repeat: Math.floor(weaponDef.duration / 400) - 1,
+        ease: 'Sine.easeInOut'
+      });
+    } else if (weaponId === 'reflectShield') {
+      this.player.setTint(0x88ff00);
+    }
+    
+    // Create glow for shield (different offset)
+    this.createWeaponGlow(weaponDef.barColor, weaponDef.duration, 'shield');
+    
+    // Set timer to clear shield
+    this.shieldTimer = this.time.delayedCall(weaponDef.duration, () => {
+      this.activeShield = null;
+      this.player.setAlpha(1);
+      this.player.clearTint();
+      this.clearWeaponGlow('shield');
+      this.clearShieldProgressBar();
+      this.shieldTimer = null;
+      console.log(`🛡️ SHIELD: ${weaponDef.name} expired`);
+    });
+  }
+
+  activateUtilityWeapon(weaponId: string, weaponDef: WeaponDefinition) {
+    if (weaponId === 'barrierRegen') {
+      this.activateBarrierRegenPowerUp();
+    } else if (weaponId === 'timeFreeze') {
+      this.activateTimeFreezePowerUp();
+    }
+  }
+
+  activateFullAutoPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const fullAutoDef = WEAPON_SYSTEM.getWeaponById('fullAuto');
+    if (fullAutoDef) {
+      this.activatePrimaryWeapon('fullAuto', fullAutoDef);
+    }
+  }
+
 activateLightningChainPowerUp() {
-  this.activePowerUp = 'lightningChain';
-  this.lightningChainCharges = 3;
-  if (this.powerUpTimer) this.powerUpTimer.remove(false);
-  this.powerUpTimer = null;
+  // This method is now obsolete - redirecting to new weapon slot system
+  const lightningDef = WEAPON_SYSTEM.getWeaponById('lightningChain');
+  if (lightningDef) {
+    this.activateSecondaryWeapon('lightningChain', lightningDef);
+  }
 }
 
 activateBurstPowerUp() {
-  if (this.powerUpTimer) this.powerUpTimer.remove(false);
-  this.activePowerUp = 'burst';
-  this.powerUpTimer = this.time.delayedCall(12000, () => {
-    this.activePowerUp = null;
-    if (this.powerUpUI) this.powerUpUI.setText('');
-  });
+  // This method is now obsolete - burst is handled by the new weapon slot system
+  // Keeping for legacy dev hotkeys, but redirecting to new system
+  const burstDef = WEAPON_SYSTEM.getWeaponById('burst');
+  if (burstDef) {
+    this.activatePrimaryWeapon('burst', burstDef);
+  }
 }
 
 activateNukePowerUp() {
-  this.activePowerUp = 'nuke';
-  this.nukeCharges = 2;
-  if (this.powerUpTimer) this.powerUpTimer.remove(false);
-  this.powerUpTimer = null;
+  // This method is now obsolete - redirecting to new weapon slot system
+  const nukeDef = WEAPON_SYSTEM.getWeaponById('nuke');
+  if (nukeDef) {
+    this.activateSecondaryWeapon('nuke', nukeDef);
+  }
 }
 
 triggerBurstFire() {
   if (this.currentPower < 20) return; // Need enough power for 3-shot burst
   
-  // Fire 3 bullets with slight delay
-  this.fireBullet();
-  this.time.delayedCall(100, () => this.fireBullet());
-  this.time.delayedCall(200, () => this.fireBullet());
+  // Fire 3 normal bullets with slight delay (avoid recursion)
+  this.fireNormalBullet();
+  this.time.delayedCall(100, () => this.fireNormalBullet());
+  this.time.delayedCall(200, () => this.fireNormalBullet());
   
   this.currentPower -= 20;
   this.lastFireTime = this.time.now;
   this.updatePowerBar();
+}
+
+fireNormalBullet() {
+  // Fire a normal bullet without weapon effects
+  const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
+  this.bullets.add(bullet);
+  bullet.setVelocityY(-CONFIG.BULLET_SPEED);
+  bullet.body.setSize(4, 10);
 }
 
 triggerNuke() {
@@ -1816,16 +2204,18 @@ triggerLightningChain() {
     this.secondaryWeaponBarFill.clear();
     
     // Primary weapon
-    if (this.activePowerUp === 'fullAuto' || this.activePowerUp === 'burst') {
-      const color = this.activePowerUp === 'fullAuto' ? 0x00ff00 : 0x0088ff;
-      const textColor = this.activePowerUp === 'fullAuto' ? '#000000' : '#ffffff'; // Black on green, white on blue
+    if (this.primaryWeapon) {
+      // Get weapon-specific colors from WEAPON_SYSTEM
+      const weaponDef = WEAPON_SYSTEM.getWeaponById(this.primaryWeapon);
+      const color = weaponDef ? weaponDef.barColor : 0x0088ff;
+      const textColor = '#ffffff'; // White text for all weapons
       
-      this.primaryWeaponText?.setText(this.activePowerUp.toUpperCase());
+      this.primaryWeaponText?.setText(this.primaryWeapon.toUpperCase());
       this.primaryWeaponText?.setColor(textColor); // Contrasting color for visibility
       
-      if (this.powerUpTimer) {
-        const remaining = this.powerUpTimer.getRemaining() || 0;
-        const total = this.activePowerUp === 'fullAuto' ? 10000 : 12000;
+      if (this.primaryTimer) {
+        const remaining = this.primaryTimer.getRemaining() || 0;
+        const total = weaponDef ? weaponDef.duration : 10000;
         const progress = remaining / total;
         
         // Fill bar based on remaining time
@@ -1840,15 +2230,28 @@ triggerLightningChain() {
       this.primaryWeaponBarFill.fillRect(PRIMARY_BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT);
     }
     
-    // Secondary weapon
-    if (this.activePowerUp === 'lightningChain' || this.activePowerUp === 'nuke') {
-      const color = this.activePowerUp === 'lightningChain' ? 0x00ffff : 0xff4400;
-      const textColor = this.activePowerUp === 'lightningChain' ? '#000000' : '#ffffff'; // Black on cyan, white on orange
-      const charges = this.activePowerUp === 'lightningChain' ? this.lightningChainCharges : this.nukeCharges;
-      const maxCharges = this.activePowerUp === 'lightningChain' ? 3 : 2; // Lightning has 3, Nuke has 2
+    // Secondary weapon (charge-based)
+    if (this.secondaryWeapon) {
+      const weaponDef = WEAPON_SYSTEM.getWeaponById(this.secondaryWeapon);
+      const color = weaponDef ? weaponDef.barColor : 0x00ffff;
+      const textColor = '#ffffff';
       
-      this.secondaryWeaponText?.setText(this.activePowerUp.toUpperCase());
-      this.secondaryWeaponText?.setColor(textColor); // Contrasting color for visibility
+      let charges = 0;
+      let maxCharges = 1;
+      
+      if (this.secondaryWeapon === 'lightningChain') {
+        charges = this.lightningChainCharges;
+        maxCharges = weaponDef?.charges || 3;
+      } else if (this.secondaryWeapon === 'nuke') {
+        charges = this.nukeCharges;
+        maxCharges = weaponDef?.charges || 2;
+      } else if (this.secondaryWeapon === 'teleportStrike') {
+        charges = this.teleportStrikeCharges;
+        maxCharges = weaponDef?.charges || 4;
+      }
+      
+      this.secondaryWeaponText?.setText(this.secondaryWeapon.toUpperCase());
+      this.secondaryWeaponText?.setColor(textColor);
       
       // Draw chunks for each charge
       const chunkWidth = BAR_WIDTH / maxCharges;
@@ -1865,7 +2268,7 @@ triggerLightningChain() {
         this.secondaryWeaponBarFill.fillRect(x, BAR_Y, chunkWidth - 2, BAR_HEIGHT);
       }
     } else {
-      // No secondary weapon
+      // No secondary weapon or shield
       this.secondaryWeaponText?.setText('NONE');
       this.secondaryWeaponText?.setColor('#ffffff'); // White for no weapon
       this.secondaryWeaponBarFill.fillStyle(0x333333, 0.5);
@@ -1873,9 +2276,374 @@ triggerLightningChain() {
     }
   }
 
+  updateShieldProgressBar() {
+    if (!this.activeShield || !this.shieldTimer) {
+      // No active shield - hide progress bar
+      if (this.shieldProgressBar) {
+        this.shieldProgressBar.setVisible(false);
+      }
+      return;
+    }
+    
+    // Create progress bar if it doesn't exist
+    if (!this.shieldProgressBar) {
+      this.shieldProgressBar = this.add.graphics();
+      this.shieldProgressBar.setDepth(this.player.depth + 1);
+    }
+    
+    this.shieldProgressBar.setVisible(true);
+    this.shieldProgressBar.clear();
+    
+    // Position closer under player (move player up slightly)
+    const playerX = this.player.x;
+    const playerY = this.player.y + 18; // Closer to player
+    const barWidth = 32; // Match character width
+    const barHeight = 2;
+    
+    // Get shield info
+    const weaponDef = WEAPON_SYSTEM.getWeaponById(this.activeShield);
+    const remaining = this.shieldTimer.getRemaining() || 0;
+    const total = weaponDef ? weaponDef.duration : 10000;
+    const progress = remaining / total;
+    
+    // Use slightly different colors for better visibility
+    let color = 0x00ff88; // Default green
+    if (weaponDef) {
+      if (this.activeShield === 'energyShield') color = 0x00ccff; // Light blue
+      else if (this.activeShield === 'reflectShield') color = 0xffdd00; // Gold
+      else if (this.activeShield === 'phaseShield') color = 0xcc88ff; // Light purple
+    }
+    
+    // Draw background
+    this.shieldProgressBar.fillStyle(0x222222, 0.9);
+    this.shieldProgressBar.fillRect(playerX - barWidth/2, playerY, barWidth, barHeight);
+    
+    // Draw progress
+    this.shieldProgressBar.fillStyle(color, 1.0);
+    this.shieldProgressBar.fillRect(playerX - barWidth/2, playerY, barWidth * progress, barHeight);
+    
+    // Move player up slightly when shield is active
+    if (!this.player.getData('shieldOffset')) {
+      this.player.y -= 3;
+      this.player.setData('shieldOffset', true);
+    }
+  }
+
+  clearShieldProgressBar() {
+    if (this.shieldProgressBar) {
+      this.shieldProgressBar.setVisible(false);
+    }
+    
+    // Move player back down
+    if (this.player.getData('shieldOffset')) {
+      this.player.y += 3;
+      this.player.setData('shieldOffset', false);
+    }
+  }
+
   updateDevWeaponUI() {
     const primary = this.devPrimaryWeapons[this.devPrimaryIndex];
     const secondary = this.devSecondaryWeapons[this.devSecondaryIndex];
-    this.devWeaponUI?.setText(`DEV PRIMARY: ${primary} (Q/E to cycle, 1 to apply)\nDEV SECONDARY: ${secondary} (Z/C to cycle, 2 to apply)`);
+    const shield = this.devShieldWeapons[this.devShieldIndex];
+    const utility = this.devUtilityWeapons[this.devUtilityIndex];
+    
+    this.devWeaponUI?.setText(
+      `DEV PRIMARY: ${primary} (Q/E to cycle, 1 to apply)\n` +
+      `DEV SECONDARY: ${secondary} (Z/C to cycle, 2 to apply)\n` +
+      `DEV SHIELD: ${shield} (A/D to cycle, 3 to apply)\n` +
+      `DEV UTILITY: ${utility} (R/F to cycle, 4 to apply)`
+    );
+  }
+
+  createWeaponGlow(color: number, duration: number, slot: 'primary' | 'secondary' | 'shield') {
+    // Remove existing glow for this slot
+    this.clearWeaponGlow(slot);
+
+    // Create persistent glow
+    const glow = this.add.graphics();
+    glow.fillStyle(color, 0.4);
+    
+    // Different sizes and positions for different slots
+    let radius = 35;
+    let offsetX = 0;
+    let offsetY = 0;
+    
+    if (slot === 'primary') {
+      radius = 42; // Largest, outer ring
+      offsetX = 0;
+      offsetY = 0;
+      this.primaryGlow = glow;
+    } else if (slot === 'secondary') {
+      radius = 32; // Medium, middle ring
+      offsetX = 0; // Centered on player
+      offsetY = 0; // Centered on player
+      this.secondaryGlow = glow;
+    } else if (slot === 'shield') {
+      radius = 48; // Largest, outermost ring
+      offsetX = 0;
+      offsetY = 0;
+      this.shieldGlow = glow;
+    }
+    
+    glow.fillCircle(offsetX, offsetY, radius);
+    glow.setDepth(this.player.depth - 1);
+    
+    // Pulsing animation with different speeds for each slot
+    const animSpeed = slot === 'shield' ? 1200 : (slot === 'secondary' ? 800 : 1000);
+    this.tweens.add({
+      targets: glow,
+      scaleX: { from: 0.8, to: 1.2 },
+      scaleY: { from: 0.8, to: 1.2 },
+      alpha: { from: 0.3, to: 0.6 },
+      duration: animSpeed,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+  }
+
+  clearWeaponGlow(slot: 'primary' | 'secondary' | 'shield') {
+    let glow: Phaser.GameObjects.Graphics | undefined;
+    
+    if (slot === 'primary') {
+      glow = this.primaryGlow;
+    } else if (slot === 'secondary') {
+      glow = this.secondaryGlow;
+    } else if (slot === 'shield') {
+      glow = this.shieldGlow;
+    }
+    
+    if (glow) {
+      this.tweens.add({
+        targets: glow,
+        alpha: 0,
+        scaleX: 0.5,
+        scaleY: 0.5,
+        duration: 500,
+        onComplete: () => {
+          if (glow) {
+            glow.destroy();
+            if (slot === 'primary') this.primaryGlow = undefined;
+            else if (slot === 'secondary') this.secondaryGlow = undefined;
+            else if (slot === 'shield') this.shieldGlow = undefined;
+          }
+        }
+      });
+    }
+  }
+
+  // === WEAPON ACTIVATION METHODS ===
+
+  activateSpreadPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const spreadDef = WEAPON_SYSTEM.getWeaponById('spread');
+    if (spreadDef) {
+      this.activatePrimaryWeapon('spread', spreadDef);
+    }
+  }
+
+  activatePiercingPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const piercingDef = WEAPON_SYSTEM.getWeaponById('piercing');
+    if (piercingDef) {
+      this.activatePrimaryWeapon('piercing', piercingDef);
+    }
+  }
+
+  activateHomingPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const homingDef = WEAPON_SYSTEM.getWeaponById('homing');
+    if (homingDef) {
+      this.activatePrimaryWeapon('homing', homingDef);
+    }
+  }
+
+  activateTeleportStrikePowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const teleportDef = WEAPON_SYSTEM.getWeaponById('teleportStrike');
+    if (teleportDef) {
+      this.activateSecondaryWeapon('teleportStrike', teleportDef);
+    }
+  }
+
+  activateEnergyShieldPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const energyDef = WEAPON_SYSTEM.getWeaponById('energyShield');
+    if (energyDef) {
+      this.activateShieldWeapon('energyShield', energyDef);
+    }
+  }
+
+  activateReflectShieldPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const reflectDef = WEAPON_SYSTEM.getWeaponById('reflectShield');
+    if (reflectDef) {
+      this.activateShieldWeapon('reflectShield', reflectDef);
+    }
+  }
+
+  activatePhaseShieldPowerUp() {
+    // This method is now obsolete - redirecting to new weapon slot system
+    const phaseDef = WEAPON_SYSTEM.getWeaponById('phaseShield');
+    if (phaseDef) {
+      this.activateShieldWeapon('phaseShield', phaseDef);
+    }
+  }
+
+  activateBarrierRegenPowerUp() {
+    // Instant effect - regenerate all barriers
+    this.regenerateBarriers();
+    console.log('🔧 All barriers repaired!');
+    
+    // Visual feedback for instant effect
+    this.cameras.main.flash(300, 0, 255, 0); // Green flash
+    
+    // Show repair sparks on all barrier areas
+    const dimensions = getGameDimensions();
+    const barrierCount = 4;
+    const barrierWidth = 80;
+    const spacing = (dimensions.width - (barrierCount * barrierWidth)) / (barrierCount + 1);
+    const barrierY = dimensions.height - 200;
+
+    for (let i = 0; i < barrierCount; i++) {
+      const barrierX = spacing + (i * (barrierWidth + spacing)) + barrierWidth / 2;
+      
+      // Create repair sparks
+      for (let j = 0; j < 5; j++) {
+        const spark = this.add.circle(
+          barrierX + Phaser.Math.Between(-40, 40),
+          barrierY + Phaser.Math.Between(0, 60),
+          2,
+          0x00ff88
+        );
+        
+        this.tweens.add({
+          targets: spark,
+          y: spark.y - 50,
+          alpha: 0,
+          duration: 800,
+          delay: j * 100,
+          onComplete: () => spark.destroy()
+        });
+      }
+    }
+  }
+
+  triggerTeleportStrike() {
+    // Teleport Strike: Instantly hit the nearest enemy
+    const allAliens = this.invaders.children.entries as Phaser.Physics.Arcade.Sprite[];
+    const activeAliens = allAliens.filter(alien => alien.active);
+    
+    if (activeAliens.length === 0) return;
+    
+    // Find nearest alien to player
+    let nearestAlien = activeAliens[0];
+    let nearestDistance = Phaser.Math.Distance.Between(this.player.x, this.player.y, nearestAlien.x, nearestAlien.y);
+    
+    activeAliens.forEach(alien => {
+      const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, alien.x, alien.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestAlien = alien;
+      }
+    });
+    
+    // Create teleport effect
+    this.createExplosion(nearestAlien.x, nearestAlien.y);
+    
+    // Damage the alien
+    const points = nearestAlien.getData('points') || 10;
+    this.score += points * 2; // Double points for teleport strike
+    this.scoreText.setText(`Score: ${this.score}`);
+    nearestAlien.destroy();
+    
+    console.log('⚡ Teleport Strike hit!');
+  }
+
+  activateTimeFreezePowerUp() {
+    // Time Freeze is a utility weapon - instant effect
+    console.log('⏰ Time Freeze activated! All enemies frozen for 3 seconds.');
+    
+    // Freeze all aliens
+    this.invaders.children.entries.forEach((invader) => {
+      const alien = invader as Phaser.Physics.Arcade.Sprite;
+      alien.setData('originalVelocityX', alien.body?.velocity.x || 0);
+      alien.setData('originalVelocityY', alien.body?.velocity.y || 0);
+      alien.setVelocity(0, 0);
+      alien.setTint(0x88ccff); // Blue tint to show frozen
+    });
+    
+    // Freeze alien bullets
+    this.alienBullets.children.entries.forEach((bullet) => {
+      const b = bullet as Phaser.Physics.Arcade.Sprite;
+      b.setData('originalVelocityX', b.body?.velocity.x || 0);
+      b.setData('originalVelocityY', b.body?.velocity.y || 0);
+      b.setVelocity(0, 0);
+      b.setTint(0x88ccff);
+    });
+    
+    // Unfreeze after 3 seconds
+    this.time.delayedCall(3000, () => {
+      this.invaders.children.entries.forEach((invader) => {
+        const alien = invader as Phaser.Physics.Arcade.Sprite;
+        if (alien.active) {
+          const origX = alien.getData('originalVelocityX') || 0;
+          const origY = alien.getData('originalVelocityY') || 0;
+          alien.setVelocity(origX, origY);
+          alien.clearTint();
+        }
+      });
+      
+      this.alienBullets.children.entries.forEach((bullet) => {
+        const b = bullet as Phaser.Physics.Arcade.Sprite;
+        if (b.active) {
+          const origX = b.getData('originalVelocityX') || 0;
+          const origY = b.getData('originalVelocityY') || 0;
+          b.setVelocity(origX, origY);
+          b.clearTint();
+        }
+      });
+      
+      console.log('⏰ Time Freeze ended.');
+    });
+  }
+
+  regenerateBarriers() {
+    const dimensions = getGameDimensions();
+    const barrierCount = 4;
+    const barrierWidth = 80;
+    const spacing = (dimensions.width - (barrierCount * barrierWidth)) / (barrierCount + 1);
+    const barrierY = dimensions.height - 200;
+
+    for (let i = 0; i < barrierCount; i++) {
+      const barrierX = spacing + (i * (barrierWidth + spacing));
+      
+      // Create barrier blocks in a classic arch shape
+      for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 10; col++) {
+          // Skip blocks to create arch shape
+          if (row >= 5 && col >= 3 && col <= 6) continue; // Bottom arch opening
+          if (row >= 6 && col >= 2 && col <= 7) continue; // Wider opening
+          
+          const blockX = barrierX + (col * 8);
+          const blockY = barrierY + (row * 8);
+          
+          // Check if block already exists at this position
+          let blockExists = false;
+          this.barriers.children.entries.forEach((barrier) => {
+            const b = barrier as Phaser.Physics.Arcade.Sprite;
+            if (Math.abs(b.x - blockX) < 4 && Math.abs(b.y - blockY) < 4) {
+              blockExists = true;
+            }
+          });
+          
+          if (!blockExists) {
+            const block = this.physics.add.sprite(blockX, blockY, 'barrier_block');
+            block.body.setImmovable(true);
+            this.barriers.add(block);
+          }
+        }
+      }
+    }
   }
 }
