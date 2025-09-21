@@ -327,8 +327,14 @@ export class PlayerDataScene extends Phaser.Scene {
   }
 }
 
+// Import the real API service
+import { LeaderboardAPI, ScoreSubmissionRequest } from '../api/LeaderboardAPI';
+
 // Utility functions for player data management
 export class PlayerDataManager {
+  private static get useMockApi(): boolean {
+    return (process.env as any).VITE_USE_MOCK_API === 'true';
+  }
   static getPlayerData(): PlayerData | null {
     try {
       const data = localStorage.getItem('space_inkvaders_player');
@@ -351,66 +357,69 @@ export class PlayerDataManager {
         localStorage.setItem('space_inkvaders_player', JSON.stringify(playerData));
         console.log('Score added to player data:', score);
         
-        // Mock API sync
-        this.mockApiScoreSync(playerData);
+        // API sync (real or mock based on config) - pass the actual score played, not the top score
+        if (this.useMockApi) {
+          this.mockApiScoreSync(playerData, score);
+        } else {
+          this.realApiScoreSync(playerData, score);
+        }
       } catch (error) {
         console.error('Failed to update player data:', error);
       }
     }
   }
 
-  static async mockApiScoreSync(data: PlayerData) {
-    console.log('🌐 Syncing score to API (mocked):', data.scores[0]);
+  static async realApiScoreSync(data: PlayerData, actualScore: number) {
+    console.log('🌐 Syncing score to REAL API:', actualScore);
+    
+    try {
+      const submission: ScoreSubmissionRequest = {
+        player_name: data.name,
+        player_email: data.email, 
+        score: actualScore, // Use the actual score from the game just played
+        wave_reached: 1, // TODO: Pass actual wave from game
+        game_duration_seconds: 0, // TODO: Track game duration
+        weapons_collected: [] // TODO: Track collected weapons
+      };
+      
+      const result = await LeaderboardAPI.submitScore(submission);
+      console.log('✅ Score synced to REAL server:', result);
+      return result;
+      
+    } catch (error) {
+      console.error('❌ REAL API score sync failed:', error);
+      console.log('🔄 Falling back to mock API...');
+      // Fallback to mock if real API fails
+      return this.mockApiScoreSync(data, actualScore);
+    }
+  }
+
+  static async mockApiScoreSync(data: PlayerData, actualScore: number) {
+    console.log('🌐 Syncing score to API (mocked):', actualScore);
     
     try {
       // Simulate API call delay
       await new Promise(resolve => setTimeout(resolve, 300));
       
-      // Mock successful API response
+      // Mock successful API response (matches ScoreSubmissionResponse)
       const mockResponse = {
         success: true,
         data: {
           id: Math.floor(Math.random() * 10000),
           player_name: data.name,
-          score: data.scores[0],
+          score: actualScore, // Use the actual score from the game just played
           rank: Math.floor(Math.random() * 100) + 1,
-          is_new_high_score: data.scores[0] > 20000,
-          is_personal_best: true
+          is_new_high_score: actualScore > 20000,
+          is_personal_best: actualScore === data.scores[0] // True if this score is now the top score
         }
       };
       
       console.log('✅ Score synced to server (mocked):', mockResponse);
+      return mockResponse;
       
-      // In real implementation, replace this with:
-      /*
-      const response = await fetch('https://your-api.com/api/v1/scores', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          // Add API key if needed: 'Authorization': 'Bearer your-api-key'
-        },
-        body: JSON.stringify({ 
-          player_name: data.name,
-          player_email: data.email, 
-          score: data.scores[0],
-          wave_reached: 1, // TODO: Pass actual wave from game
-          game_duration_seconds: 0, // TODO: Track game duration
-          weapons_collected: [] // TODO: Track collected weapons
-        })
-      });
-      
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-      }
-      
-      const result = await response.json();
-      console.log('✅ Score synced to server:', result);
-      return result;
-      */
-      
-    } catch (error) {
+    } catch (error: any) {
       console.error('❌ Score sync failed (mocked):', error);
-      // In real implementation, you might want to queue failed requests for retry
+      return { success: false, error: error.message };
     }
   }
 
@@ -426,6 +435,30 @@ export class PlayerDataManager {
   static getTopScore(): number {
     const data = this.getPlayerData();
     return data?.scores?.[0] || 0;
+  }
+
+  static async fetchLeaderboard(limit: number = 50) {
+    if (this.useMockApi) {
+      return this.mockFetchLeaderboard(limit);
+    } else {
+      return this.realFetchLeaderboard(limit);
+    }
+  }
+
+  static async realFetchLeaderboard(limit: number = 50) {
+    console.log('🌐 Fetching leaderboard from REAL API');
+    
+    try {
+      const result = await LeaderboardAPI.fetchLeaderboard(limit);
+      console.log('✅ Leaderboard fetched from REAL API:', result.data.scores.length, 'entries');
+      return result;
+      
+    } catch (error: any) {
+      console.error('❌ REAL API leaderboard fetch failed:', error);
+      console.log('🔄 Falling back to mock API...');
+      // Fallback to mock if real API fails
+      return this.mockFetchLeaderboard(limit);
+    }
   }
 
   static async mockFetchLeaderboard(limit: number = 50) {
@@ -468,6 +501,7 @@ export class PlayerDataManager {
         score.rank = index + 1;
       });
       
+      // Mock successful API response (matches LeaderboardResponse)
       const mockResponse = {
         success: true,
         data: {
@@ -483,25 +517,6 @@ export class PlayerDataManager {
       
       console.log('✅ Leaderboard fetched (mocked):', mockResponse.data.scores.length, 'entries');
       return mockResponse;
-      
-      // In real implementation, replace this with:
-      /*
-      const response = await fetch(`https://your-api.com/api/v1/scores/leaderboard?limit=${limit}`, {
-        method: 'GET',
-        headers: { 
-          'Content-Type': 'application/json',
-          // Add API key if needed: 'Authorization': 'Bearer your-api-key'
-        }
-      });
-      
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-      }
-      
-      const result = await response.json();
-      console.log('✅ Leaderboard fetched:', result);
-      return result;
-      */
       
     } catch (error: any) {
       console.error('❌ Leaderboard fetch failed (mocked):', error);

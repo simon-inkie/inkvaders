@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { getGameDimensions } from '../orientation';
-import { PlayerDataManager, PlayerData } from './PlayerData';
+import { PlayerDataManager } from './PlayerData';
+import { LeaderboardEntry as APILeaderboardEntry } from '../api/LeaderboardAPI';
 
 export interface LeaderboardEntry {
   name: string;
@@ -12,12 +13,12 @@ export interface LeaderboardEntry {
 
 export class LeaderboardScene extends Phaser.Scene {
   private leaderboardData: LeaderboardEntry[] = [];
-  private showingLocal = true;
-  private toggleButton?: Phaser.GameObjects.Text;
+  private showingToday = true; // Changed from showingLocal to showingToday
+  private statusText?: Phaser.GameObjects.Text; // Changed from toggleButton
   private playAgainButton?: Phaser.GameObjects.Text;
   private mainMenuButton?: Phaser.GameObjects.Text;
-  private titleText?: Phaser.GameObjects.Text;
   private entriesContainer?: Phaser.GameObjects.Container;
+  private autoSwitchTimer?: Phaser.Time.TimerEvent;
 
   constructor() {
     super({ key: 'Leaderboard' });
@@ -37,7 +38,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.createStarField(dimensions);
 
     // Title
-    this.titleText = this.add.text(centerX, 80, 'SPACE INK-VADERS', {
+    this.add.text(centerX, 80, 'SPACE INK-VADERS', {
       fontSize: '42px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -52,24 +53,23 @@ export class LeaderboardScene extends Phaser.Scene {
       fontFamily: 'monospace'
     }).setOrigin(0.5);
 
-    // Toggle button (Local vs Global)
-    this.toggleButton = this.add.text(centerX, 170, 'LOCAL SCORES', {
+    // Status text (Today vs All Time) - no longer interactive
+    this.statusText = this.add.text(centerX, 170, 'TODAY\'S SCORES', {
       fontSize: '16px',
       color: '#ffff00',
       fontFamily: 'monospace',
       backgroundColor: '#333333',
       padding: { x: 12, y: 6 }
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-    this.toggleButton.on('pointerdown', () => this.toggleLeaderboard());
-    this.toggleButton.on('pointerover', () => this.toggleButton?.setTint(0xcccccc));
-    this.toggleButton.on('pointerout', () => this.toggleButton?.clearTint());
+    }).setOrigin(0.5);
 
     // Create entries container
     this.entriesContainer = this.add.container(centerX, 250);
 
     // Load and display leaderboard
     this.loadLeaderboard();
+
+    // Start auto-switching between Today and All Time every 4 seconds
+    this.startAutoSwitch();
 
     // Navigation buttons
     this.createNavigationButtons(dimensions);
@@ -96,21 +96,62 @@ export class LeaderboardScene extends Phaser.Scene {
   }
 
   async loadLeaderboard() {
-    if (this.showingLocal) {
-      this.loadLocalLeaderboard();
+    if (this.showingToday) {
+      await this.loadTodayScores();
     } else {
-      await this.loadGlobalLeaderboard();
+      await this.loadAllTimeScores();
     }
     this.displayLeaderboard();
   }
 
-  loadLocalLeaderboard() {
+  async loadTodayScores() {
+    console.log('Loading today\'s scores...');
+    
+    // Load from local storage first
     const playerData = PlayerDataManager.getPlayerData();
     this.leaderboardData = [];
 
     if (playerData && playerData.scores.length > 0) {
-      // Convert player scores to leaderboard entries
-      playerData.scores.forEach((score, index) => {
+      // Get today's date for filtering
+      const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+      const lastPlayedDate = playerData.lastPlayed ? playerData.lastPlayed.split('T')[0] : '';
+      
+      // If player played today, show their scores
+      if (lastPlayedDate === today) {
+        playerData.scores.forEach((score) => {
+          this.leaderboardData.push({
+            name: playerData.name,
+            email: playerData.email,
+            score: score,
+            date: playerData.lastPlayed,
+            isLocal: true
+          });
+        });
+      }
+    }
+
+    // If no local scores for today, show empty state
+    if (this.leaderboardData.length === 0) {
+      this.leaderboardData = [
+        { name: 'No scores today yet!', email: '', score: 0, date: '', isLocal: true },
+        { name: 'Play a game to appear', email: '', score: 0, date: '', isLocal: true },
+        { name: 'on today\'s leaderboard', email: '', score: 0, date: '', isLocal: true }
+      ];
+    }
+
+    console.log('Today\'s scores loaded:', this.leaderboardData.length, 'entries');
+  }
+
+  async loadAllTimeScores() {
+    console.log('Loading all-time scores...');
+    
+    // Load from local storage
+    const playerData = PlayerDataManager.getPlayerData();
+    this.leaderboardData = [];
+
+    if (playerData && playerData.scores.length > 0) {
+      // Convert all player scores to leaderboard entries
+      playerData.scores.forEach((score) => {
         this.leaderboardData.push({
           name: playerData.name,
           email: playerData.email,
@@ -121,7 +162,7 @@ export class LeaderboardScene extends Phaser.Scene {
       });
     }
 
-    // Add some mock local entries if empty
+    // If no local scores, show empty state
     if (this.leaderboardData.length === 0) {
       this.leaderboardData = [
         { name: 'No scores yet!', email: '', score: 0, date: '', isLocal: true },
@@ -130,61 +171,7 @@ export class LeaderboardScene extends Phaser.Scene {
       ];
     }
 
-    console.log('Local leaderboard loaded:', this.leaderboardData);
-  }
-
-  async loadGlobalLeaderboard() {
-    console.log('Loading global leaderboard (mocked)...');
-    
-    try {
-      // Mock API call with simulated delay
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      // Mock global leaderboard data
-      this.leaderboardData = [
-        { name: 'InkieHero', email: 'hero@inkie.com', score: 15420, date: '2024-01-15' },
-        { name: 'SpaceAce', email: 'ace@space.com', score: 12350, date: '2024-01-14' },
-        { name: 'AlienSlayer', email: 'slayer@aliens.com', score: 11200, date: '2024-01-13' },
-        { name: 'CosmicWarrior', email: 'warrior@cosmic.com', score: 9800, date: '2024-01-12' },
-        { name: 'StarFighter', email: 'fighter@stars.com', score: 8900, date: '2024-01-11' },
-        { name: 'GalacticGuard', email: 'guard@galaxy.com', score: 7650, date: '2024-01-10' },
-        { name: 'NebulaKnight', email: 'knight@nebula.com', score: 6420, date: '2024-01-09' },
-        { name: 'VoidVoyager', email: 'voyager@void.com', score: 5100, date: '2024-01-08' },
-        { name: 'PlasmaPilot', email: 'pilot@plasma.com', score: 4200, date: '2024-01-07' },
-        { name: 'QuasarQueen', email: 'queen@quasar.com', score: 3350, date: '2024-01-06' }
-      ];
-
-      // Insert current player if they have a score
-      const playerData = PlayerDataManager.getPlayerData();
-      if (playerData && playerData.scores.length > 0 && playerData.email) {
-        const playerEntry: LeaderboardEntry = {
-          name: playerData.name,
-          email: playerData.email,
-          score: playerData.scores[0], // Best score
-          date: playerData.lastPlayed,
-          isLocal: false
-        };
-
-        // Insert in correct position
-        this.leaderboardData.push(playerEntry);
-        this.leaderboardData.sort((a, b) => b.score - a.score);
-        this.leaderboardData = this.leaderboardData.slice(0, 10); // Top 10 only
-      }
-
-      console.log('Global leaderboard loaded (mocked):', this.leaderboardData);
-      
-      // In real implementation:
-      // const response = await fetch('/api/leaderboard');
-      // this.leaderboardData = await response.json();
-      
-    } catch (error) {
-      console.error('Failed to load global leaderboard:', error);
-      this.leaderboardData = [
-        { name: 'Failed to load', email: '', score: 0, date: '', isLocal: false },
-        { name: 'global leaderboard', email: '', score: 0, date: '', isLocal: false },
-        { name: 'Check connection', email: '', score: 0, date: '', isLocal: false }
-      ];
-    }
+    console.log('All-time scores loaded:', this.leaderboardData.length, 'entries');
   }
 
   displayLeaderboard() {
@@ -255,10 +242,11 @@ export class LeaderboardScene extends Phaser.Scene {
       }).setOrigin(0, 0);
 
       // Score
-      const score = this.add.text(90, y, entry.score.toLocaleString().padStart(8, ' '), {
+      const score = this.add.text(75, y, entry.score.toLocaleString().padStart(8, ' '), {
         fontSize: '18px',
         color: scoreColor,
-        fontFamily: 'monospace'
+        fontFamily: 'monospace',
+        align: 'right'
       }).setOrigin(0, 0);
 
       this.entriesContainer?.add([rank, name, score]);
@@ -275,21 +263,54 @@ export class LeaderboardScene extends Phaser.Scene {
     }
   }
 
+  startAutoSwitch() {
+    // Auto-switch between Today and All Time every 4 seconds
+    this.autoSwitchTimer = this.time.addEvent({
+      delay: 4000, // 4 seconds
+      callback: () => {
+        this.showingToday = !this.showingToday;
+        
+        if (this.statusText) {
+          this.statusText.setText(this.showingToday ? 'TODAY\'S SCORES' : 'ALL-TIME SCORES');
+          
+          // Flash effect when switching
+          this.tweens.add({
+            targets: this.statusText,
+            scaleX: 1.1,
+            scaleY: 1.1,
+            duration: 200,
+            yoyo: true
+          });
+        }
+
+        this.loadLeaderboard();
+      },
+      loop: true
+    });
+  }
+
   toggleLeaderboard() {
-    this.showingLocal = !this.showingLocal;
+    // Manual toggle (still accessible via 'L' key)
+    this.showingToday = !this.showingToday;
     
-    if (this.toggleButton) {
-      this.toggleButton.setText(this.showingLocal ? 'LOCAL SCORES' : 'GLOBAL SCORES');
+    if (this.statusText) {
+      this.statusText.setText(this.showingToday ? 'TODAY\'S SCORES' : 'ALL-TIME SCORES');
       
       // Flash effect
       this.tweens.add({
-        targets: this.toggleButton,
+        targets: this.statusText,
         scaleX: 1.1,
         scaleY: 1.1,
         duration: 100,
         yoyo: true
       });
     }
+
+    // Reset the auto-switch timer
+    if (this.autoSwitchTimer) {
+      this.autoSwitchTimer.destroy();
+    }
+    this.startAutoSwitch();
 
     this.loadLeaderboard();
   }
@@ -326,7 +347,7 @@ export class LeaderboardScene extends Phaser.Scene {
 
     // Instructions
     this.add.text(centerX, dimensions.height - 30, 
-      'ENTER=Play Again | L=Toggle Scores | M=Menu', {
+      'ENTER=Play Again | L=Manual Toggle | M=Menu | Auto-switches every 4s', {
       fontSize: '12px',
       color: '#666666',
       fontFamily: 'monospace'
@@ -353,5 +374,13 @@ export class LeaderboardScene extends Phaser.Scene {
 
   goToMenu() {
     this.scene.start('Menu');
+  }
+
+  shutdown() {
+    // Clean up auto-switch timer when scene is shutdown
+    if (this.autoSwitchTimer) {
+      this.autoSwitchTimer.destroy();
+      this.autoSwitchTimer = undefined;
+    }
   }
 }

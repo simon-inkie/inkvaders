@@ -80,7 +80,7 @@ export const GAME_MECHANICS = {
   } as PlayerConfig,
 
   ufo: {
-    spawnDelay: 15000,  // 15 seconds between UFOs
+    spawnDelay: 8000,  // 8 seconds between UFOs (was 15s - too slow for testing)
     speed: 80,
     bombDropDelay: { min: 2000, max: 5000 }, // 2-5 seconds after spawn
     bombSpeed: 150,
@@ -341,7 +341,7 @@ export const WEAPON_SYSTEM = {
     name: 'Barrier Repair',
     rarity: 'uncommon',
     duration: 0, // instant effect
-    barColor: 0x888888,
+    barColor: 0x0088ff,
     description: 'Instantly repairs all barriers',
     implementation: 'activateBarrierRegenPowerUp'
   } as WeaponDefinition,

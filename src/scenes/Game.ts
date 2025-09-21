@@ -74,6 +74,9 @@ export class GameScene extends Phaser.Scene {
   private lightningChainCharges: number = 0;
   private nukeCharges: number = 0;
   private teleportStrikeCharges: number = 0;
+  private timeFreezeCharges: number = 0;
+  private barrierRegenCharges: number = 0;
+  private timeFreezeActive: boolean = false;
   // burstCount no longer needed with new weapon system
   
   private primaryGlow?: Phaser.GameObjects.Graphics;
@@ -93,16 +96,16 @@ export class GameScene extends Phaser.Scene {
   private primaryWeaponBarFill?: Phaser.GameObjects.Graphics;
   // Primary weapon label not currently used
   private primaryWeaponText?: Phaser.GameObjects.Text;  // Weapon name
-  private primaryWeaponLabel?: Phaser.GameObjects.Text;  // Weapon name
+  // Removed unused primaryWeaponLabel
   private secondaryWeaponBarBg?: Phaser.GameObjects.Graphics;
   private secondaryWeaponBarFill?: Phaser.GameObjects.Graphics;
   // Secondary weapon label not currently used
   private secondaryWeaponText?: Phaser.GameObjects.Text;  // Weapon name
-  private secondaryWeaponLabel?: Phaser.GameObjects.Text;  // Weapon name
+  // Removed unused secondaryWeaponLabel
   private devPrimaryWeapons = ['fullAuto', 'burst', 'spread', 'piercing', 'homing'];
-  private devSecondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike'];
+  private devSecondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike', 'barrierRegen', 'timeFreeze'];
   private devShieldWeapons = ['energyShield', 'reflectShield', 'phaseShield'];
-  private devUtilityWeapons = ['barrierRegen', 'timeFreeze'];
+  private devUtilityWeapons = [];
   private devShieldIndex = 0;
   private devUtilityIndex = 0;
   private devPrimaryIndex = 0;
@@ -136,6 +139,8 @@ export class GameScene extends Phaser.Scene {
     this.lightningChainCharges = 0;
     this.nukeCharges = 0;
     this.teleportStrikeCharges = 0;
+    this.timeFreezeCharges = 0;
+    this.barrierRegenCharges = 0;
     // burstCount no longer needed
     
     // Clean up weapon glows and shield UI
@@ -171,7 +176,23 @@ export class GameScene extends Phaser.Scene {
     const weapon = this.devSecondaryWeapons[this.devSecondaryIndex];
     const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
     if (weaponDef) {
-      this.activateSecondaryWeapon(weapon, weaponDef);
+      // Just equip the weapon without triggering - for color preview
+      this.secondaryWeapon = weapon;
+
+      // Set charges based on weapon (for UI display)
+      if (weapon === 'lightningChain') {
+        this.lightningChainCharges = weaponDef.charges || 3;
+      } else if (weapon === 'nuke') {
+        this.nukeCharges = weaponDef.charges || 2;
+      } else if (weapon === 'teleportStrike') {
+        this.teleportStrikeCharges = weaponDef.charges || 4;
+      } else if (weapon === 'timeFreeze') {
+        this.timeFreezeCharges = weaponDef.charges || 1;
+      } else if (weapon === 'barrierRegen') {
+        this.barrierRegenCharges = weaponDef.charges || 1;
+      }
+
+      console.log(`🔧 DEBUG: Equipped ${weaponDef.name} for color preview (use X to trigger)`);
     }
   });
   this.input.keyboard!.on('keydown-THREE', () => {
@@ -181,13 +202,7 @@ export class GameScene extends Phaser.Scene {
       this.activateShieldWeapon(weapon, weaponDef);
     }
   });
-  this.input.keyboard!.on('keydown-FOUR', () => {
-    const weapon = this.devUtilityWeapons[this.devUtilityIndex];
-    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
-    if (weaponDef) {
-      this.activateUtilityWeapon(weapon, weaponDef);
-    }
-  });
+  // Key 4 handler removed - utility weapons moved to secondary slot (key 2)
     this.input.keyboard!.on('keydown-Q', () => {
       this.devPrimaryIndex = (this.devPrimaryIndex - 1 + this.devPrimaryWeapons.length) % this.devPrimaryWeapons.length;
       this.updateDevWeaponUI();
@@ -215,15 +230,7 @@ export class GameScene extends Phaser.Scene {
       this.updateDevWeaponUI();
     });
     
-    // Utility weapon cycling (R/F keys)
-    this.input.keyboard!.on('keydown-R', () => {
-      this.devUtilityIndex = (this.devUtilityIndex - 1 + this.devUtilityWeapons.length) % this.devUtilityWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    this.input.keyboard!.on('keydown-F', () => {
-      this.devUtilityIndex = (this.devUtilityIndex + 1) % this.devUtilityWeapons.length;
-      this.updateDevWeaponUI();
-    });
+    // Utility weapon cycling removed - weapons moved to secondary slot
     this.updateDevWeaponUI();
 
     const dimensions = getGameDimensions();
@@ -676,21 +683,29 @@ export class GameScene extends Phaser.Scene {
         this.clearWeaponGlow('secondary');
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
+    } else if (this.secondaryWeapon === 'timeFreeze' && this.timeFreezeCharges > 0) {
+      this.activateTimeFreezePowerUp();
+      this.timeFreezeCharges--;
+      if (this.timeFreezeCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'barrierRegen' && this.barrierRegenCharges > 0) {
+      this.activateBarrierRegenPowerUp();
+      this.barrierRegenCharges--;
+      if (this.barrierRegenCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
     }
   }
 
     // Update weapon UI
     this.updateWeaponUI();
 
-    // Update weapon glow positions to follow player
-    if (this.primaryGlow) {
-      this.primaryGlow.x = this.player.x;
-      this.primaryGlow.y = this.player.y;
-    }
-    if (this.secondaryGlow) {
-      this.secondaryGlow.x = this.player.x;
-      this.secondaryGlow.y = this.player.y;
-    }
+    // Update shield glow position to follow player (primary/secondary use quick flash now)
     if (this.shieldGlow) {
       this.shieldGlow.x = this.player.x;
       this.shieldGlow.y = this.player.y;
@@ -699,21 +714,7 @@ export class GameScene extends Phaser.Scene {
     // Update shield progress bar
     this.updateShieldProgressBar();
 
-    // Dev hotkeys
-    if (Phaser.Input.Keyboard.JustDown(this.fireKey)) { // Primary power-up
-      const primary = this.devPrimaryWeapons[this.devPrimaryIndex];
-      if (primary === 'fullAuto') {
-        this.activateFullAutoPowerUp();
-      } else if (primary === 'lightningChain') {
-        this.activateLightningChainPowerUp();
-      }
-    }
-    if (Phaser.Input.Keyboard.JustDown(this.secondaryFireKey)) { // Secondary power-up
-      const secondary = this.devSecondaryWeapons[this.devSecondaryIndex];
-      if (secondary === 'lightningChain') {
-        this.activateLightningChainPowerUp();
-      }
-    }
+    // Dev hotkeys removed - use number keys (1,2,3) to equip weapons instead
   }
 
   tryFireBullet(powerOverride?: number) {
@@ -819,6 +820,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   moveInvaders() {
+    // Don't move during time freeze
+    if (this.timeFreezeActive) return;
+    
     const dimensions = getGameDimensions();
     const alienSpeed = GameMechanics.getAlienSpeed(this.wave);
     
@@ -838,6 +842,11 @@ export class GameScene extends Phaser.Scene {
   hitInvader(bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody, invader: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const bulletSprite = bullet as Phaser.Physics.Arcade.Sprite;
     const inv = invader as Phaser.Physics.Arcade.Sprite;
+    
+    // Debug: Check if this is a reflected bullet
+    if (bulletSprite.getData('isReflectedBullet')) {
+      console.log('🔄 REFLECTED BULLET HIT ALIEN! Position:', bulletSprite.x, bulletSprite.y);
+    }
     
     // Check if this is a lightning bullet
     if (bulletSprite.getData('isLightningBullet')) {
@@ -882,6 +891,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   handleAlienShooting() {
+    // Don't shoot during time freeze
+    if (this.timeFreezeActive) return;
+    
     // Random chance for aliens to shoot (scales with wave difficulty)
     const shootingChance = GameMechanics.getAlienShootingChance(this.wave);
     if (Math.random() < shootingChance && this.invaders.children.size > 0) {
@@ -940,12 +952,31 @@ export class GameScene extends Phaser.Scene {
     // Check if reflect shield is active
     if (this.activeShield === 'reflectShield') {
       // Reflect the bullet back at aliens
-      bulletSprite.setVelocityY(-Math.abs(bulletSprite.body?.velocity.y || 300)); // Reverse direction
+      const currentVelX = bulletSprite.body?.velocity.x || 0;
+      const currentVelY = bulletSprite.body?.velocity.y || 300;
+      
+      console.log('🔄 BEFORE reflection - Velocity:', currentVelX, currentVelY);
+      console.log('🔄 BEFORE reflection - Position:', bulletSprite.x, bulletSprite.y);
+      console.log('🔄 BEFORE reflection - Body exists:', !!bulletSprite.body);
+      
+      // Mark as reflected bullet
+      bulletSprite.setData('isReflectedBullet', true);
       bulletSprite.setTint(0x88ff00); // Green tint for reflected bullet
-      // Convert to player bullet so it damages aliens
+      bulletSprite.setScale(1.5); // Make it bigger to see it clearly
+      
+      // Remove from alien bullets and add to player bullets
       this.alienBullets.remove(bulletSprite);
       this.bullets.add(bulletSprite);
-      console.log('🔄 Bullet reflected!');
+      
+      // Set velocity AFTER group transfer to ensure physics body is properly configured
+      if (bulletSprite.body) {
+        bulletSprite.body.setVelocity(currentVelX, -Math.abs(currentVelY));
+        console.log('🔄 AFTER reflection - New velocity:', bulletSprite.body.velocity.x, bulletSprite.body.velocity.y);
+      } else {
+        console.error('🔄 ERROR: Bullet has no body after group transfer!');
+      }
+      
+      console.log('🔄 Bullet reflected and transferred to player bullets group');
       return; // Don't damage player
     }
     
@@ -1037,11 +1068,16 @@ export class GameScene extends Phaser.Scene {
     this.clearAllProjectiles();
     
     // Chance for weapon drop on wave completion
-    if (Math.random() < WEAPON_DROP_SYSTEM.drops.spawnChance) {
+    const dropRoll = Math.random();
+    console.log(`🎁 Wave completion weapon drop roll: ${dropRoll.toFixed(3)} (need < ${WEAPON_DROP_SYSTEM.drops.spawnChance})`);
+    if (dropRoll < WEAPON_DROP_SYSTEM.drops.spawnChance) {
+      console.log('✅ Wave completion triggered weapon drop!');
       const dimensions = getGameDimensions();
       const dropX = Phaser.Math.Between(100, dimensions.width - 100);
       const dropY = Phaser.Math.Between(200, 400);
       this.triggerWeaponDrop(dropX, dropY);
+    } else {
+      console.log('❌ Wave completion - no weapon drop this time');
     }
     
     // Show wave transition cutscene
@@ -1189,7 +1225,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   spawnUFO() {
-    console.log('Spawning UFO...');
+    console.log('🛸 Spawning UFO... (60% chance to drop weapon when destroyed)');
     const dimensions = getGameDimensions();
     const side = Math.random() < 0.5 ? 'left' : 'right';
     const height = 50 + Math.random() * 100; // Random height between 50-150
@@ -1255,8 +1291,13 @@ export class GameScene extends Phaser.Scene {
     this.scoreText.setText(`Score: ${this.score}`);
     
     // Chance to drop weapon
-    if (Math.random() < WEAPON_DROP_SYSTEM.drops.ufoDropChance) {
+    const ufoDropRoll = Math.random();
+    console.log(`🛸 UFO destruction weapon drop roll: ${ufoDropRoll.toFixed(3)} (need < ${WEAPON_DROP_SYSTEM.drops.ufoDropChance})`);
+    if (ufoDropRoll < WEAPON_DROP_SYSTEM.drops.ufoDropChance) {
+      console.log('✅ UFO destruction triggered weapon drop!');
       this.triggerWeaponDrop(u.x, u.y);
+    } else {
+      console.log('❌ UFO destroyed - no weapon drop this time');
     }
     
     (ufo as Phaser.GameObjects.GameObject).destroy();
@@ -1346,28 +1387,47 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // Clean up expired weapon drops (only if they've landed)
+    // Clean up expired weapon drops and handle boundary conditions
     this.weaponDrops.children.entries.forEach((drop) => {
       const d = drop as Phaser.Physics.Arcade.Sprite;
       const spawnTime = d.getData('spawnTime') || 0;
       const currentTime = this.time.now;
       const timeSinceSpawn = currentTime - spawnTime;
-      
+
+      // Check if weapon drop has reached the bottom (player level)
+      const dimensions = getGameDimensions();
+      const playerGroundY = dimensions.height - 60; // Same level as player
+      const rarity = d.getData('rarity');
+
+      if (d.y >= playerGroundY && d.body) {
+        // Only rare and legendary weapons stick at player level
+        if (rarity === 'rare' || rarity === 'legendary') {
+          // Stop the drop at player level so it can be collected
+          d.y = playerGroundY;
+          d.body.setVelocityY(0);
+          d.body.setImmovable(true);
+        } else {
+          // Common and uncommon weapons fall off the bottom and are lost
+          d.destroy();
+          return; // Skip further processing for destroyed drop
+        }
+      }
+
       // Only expire if the crate has landed (low velocity)
       const velocity = Math.abs(d.body?.velocity.y || 0);
       const isLanded = velocity < 10;
-      
+
       // Debug logging for first few seconds
       if (timeSinceSpawn < 5000 && Math.floor(timeSinceSpawn / 1000) !== Math.floor((timeSinceSpawn - 16) / 1000)) {
         console.log(`Crate at ${d.x.toFixed(0)}, ${d.y.toFixed(0)} - velocity: ${velocity.toFixed(1)}, landed: ${isLanded}, age: ${(timeSinceSpawn/1000).toFixed(1)}s`);
       }
-      
+
       if (isLanded) {
         // Flash warning when about to expire
         if (timeSinceSpawn > WEAPON_DROP_SYSTEM.drops.expireTime - WEAPON_DROP_SYSTEM.drops.flashWarningTime) {
           d.setVisible(Math.floor(currentTime / 200) % 2 === 0); // Flash every 200ms
         }
-        
+
         // Destroy if expired
         if (timeSinceSpawn > WEAPON_DROP_SYSTEM.drops.expireTime) {
           console.log(`Weapon crate expired at ${d.x}, ${d.y} after ${(timeSinceSpawn/1000).toFixed(1)} seconds`);
@@ -1384,6 +1444,8 @@ export class GameScene extends Phaser.Scene {
     let rarity = forceRarity;
     if (!rarity) {
       const roll = Math.random();
+      console.log(`🎲 Rarity roll: ${roll.toFixed(3)} (Legendary: ${WEAPON_DROP_SYSTEM.rarityChances.legendary}, Rare: ${WEAPON_DROP_SYSTEM.rarityChances.rare})`);
+      
       if (roll < WEAPON_DROP_SYSTEM.rarityChances.legendary) {
         rarity = 'legendary';
       } else if (roll < WEAPON_DROP_SYSTEM.rarityChances.legendary + WEAPON_DROP_SYSTEM.rarityChances.rare) {
@@ -1395,14 +1457,18 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    console.log(`Selected rarity: ${rarity}`);
+    console.log(`🎁 Selected rarity: ${rarity}`);
+    
+    // Get the weapon that will be dropped
+    const weaponDef = this.getRandomWeaponOfRarity(rarity);
+    console.log(`🔫 Weapon selected: ${weaponDef?.name || 'NONE'} (${weaponDef?.id || 'null'}) - Expected rarity: ${rarity}, Actual rarity: ${weaponDef?.rarity}`);
 
     // Choose delivery method based on rarity
     if (rarity === 'rare' || rarity === 'legendary') {
-      console.log('Spawning meteor drop');
+      console.log('🌌 Spawning meteor drop');
       this.spawnMeteorDrop(x, y, rarity);
     } else {
-      console.log('Spawning supply plane drop');
+      console.log('🛩️ Spawning supply plane drop');
       this.spawnSupplyPlaneDrop(x, y, rarity);
     }
   }
@@ -1651,8 +1717,7 @@ export class GameScene extends Phaser.Scene {
       align: 'center'
     }).setOrigin(0.5);
 
-    // PERSISTENT GLOW EFFECT: Use weapon's bar color for duration
-    this.createWeaponGlow(weaponDef.barColor, weaponDef.duration > 0 ? weaponDef.duration : 30000, 'primary');
+    // Glow effect is now handled by individual weapon activation methods
 
     // Fade out message
     this.tweens.add({
@@ -1795,9 +1860,9 @@ export class GameScene extends Phaser.Scene {
     
     // Define weapon categories
     const primaryWeapons = ['fullAuto', 'burst', 'spread', 'piercing', 'homing'];
-    const secondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike'];
+    const secondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike', 'timeFreeze', 'barrierRegen'];
     const shieldWeapons = ['energyShield', 'reflectShield', 'phaseShield'];
-    const utilityWeapons = ['barrierRegen', 'timeFreeze'];
+    const utilityWeapons = []; // Empty now - moved timeFreeze and barrierRegen to secondary
     
     if (primaryWeapons.includes(weaponId)) {
       this.activatePrimaryWeapon(weaponId, weaponDef);
@@ -1826,13 +1891,12 @@ export class GameScene extends Phaser.Scene {
     this.primaryWeapon = weaponId;
     console.log(`🔥 PRIMARY: ${weaponDef.name} activated for ${weaponDef.duration/1000}s`);
     
-    // Create glow for primary weapon
-    this.createWeaponGlow(weaponDef.barColor, weaponDef.duration, 'primary');
+    // Create quick pickup flash (1 second) instead of persistent glow
+    this.createWeaponPickupFlash(weaponDef.barColor, 'primary');
     
     // Set timer to clear primary weapon
     this.primaryTimer = this.time.delayedCall(weaponDef.duration, () => {
       this.primaryWeapon = null;
-      this.clearWeaponGlow('primary');
       this.primaryTimer = null;
       console.log(`🔥 PRIMARY: ${weaponDef.name} expired`);
     });
@@ -1858,12 +1922,16 @@ export class GameScene extends Phaser.Scene {
       this.nukeCharges = weaponDef.charges || 2;
     } else if (weaponId === 'teleportStrike') {
       this.teleportStrikeCharges = weaponDef.charges || 4;
+    } else if (weaponId === 'timeFreeze') {
+      this.timeFreezeCharges = weaponDef.charges || 1;
+    } else if (weaponId === 'barrierRegen') {
+      this.barrierRegenCharges = weaponDef.charges || 1;
     }
     
     console.log(`⚡ SECONDARY: ${weaponDef.name} activated with ${weaponDef.charges} charges`);
     
-    // Create glow for secondary weapon (offset position)
-    this.createWeaponGlow(weaponDef.barColor, 30000, 'secondary');
+    // Create quick pickup flash (1 second) instead of persistent glow
+    this.createWeaponPickupFlash(weaponDef.barColor, 'secondary');
   }
 
   activateShieldWeapon(weaponId: string, weaponDef: WeaponDefinition) {
@@ -1917,6 +1985,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   activateUtilityWeapon(weaponId: string, weaponDef: WeaponDefinition) {
+    console.log(`⚡ UTILITY WEAPON: ${weaponDef.name} - Activating instantly!`);
+    
+    // Show instant activation message
+    const message = this.add.text(this.player.x, this.player.y - 60, `${weaponDef.name.toUpperCase()} ACTIVATED!`, {
+      fontSize: '18px',
+      color: '#ffdd00',
+      fontFamily: 'monospace',
+      align: 'center',
+      stroke: '#000000',
+      strokeThickness: 2
+    }).setOrigin(0.5);
+
+    // Fade out message
+    this.tweens.add({
+      targets: message,
+      alpha: 0,
+      y: message.y - 40,
+      duration: 2000,
+      onComplete: () => message.destroy()
+    });
+    
     if (weaponId === 'barrierRegen') {
       this.activateBarrierRegenPowerUp();
     } else if (weaponId === 'timeFreeze') {
@@ -2114,7 +2203,7 @@ triggerLightningChain() {
     }
   }
   private PRIMARY_BAR_X = 436;
-  private SECONDARY_BAR_X = 460;
+  // SECONDARY_BAR_X is calculated locally in updateWeaponUI()
   private BAR_WIDTH = 160;
   private BAR_HEIGHT = 12;
 
@@ -2130,8 +2219,8 @@ triggerLightningChain() {
     const SECONDARY_LABEL_X = dimensions.width - 262;
     const SECONDARY_BAR_X = dimensions.width - 180;
     
-    // Primary weapon (to the right of power bar)
-    this.primaryWeaponLabel = this.add.text(PRIMARY_LABEL_X, BAR_Y - 2, 'PRIMARY:', {
+    // Primary weapon label (not stored as we don't update it)
+    this.add.text(PRIMARY_LABEL_X, BAR_Y - 2, 'PRIMARY:', {
       fontSize: '14px',
       color: '#ffffff',
       fontFamily: 'monospace'
@@ -2153,8 +2242,8 @@ triggerLightningChain() {
     this.primaryWeaponBarFill = this.add.graphics();
     this.primaryWeaponBarFill.setDepth(999);
     
-    // Secondary weapon (right side)
-    this.secondaryWeaponLabel = this.add.text(SECONDARY_LABEL_X, BAR_Y - 2, 'SECONDARY:', {
+    // Secondary weapon label (not stored as we don't update it)
+    this.add.text(SECONDARY_LABEL_X, BAR_Y - 2, 'SECONDARY:', {
       fontSize: '14px',
       color: '#ffffff',
       fontFamily: 'monospace'
@@ -2233,7 +2322,16 @@ triggerLightningChain() {
     // Secondary weapon (charge-based)
     if (this.secondaryWeapon) {
       const weaponDef = WEAPON_SYSTEM.getWeaponById(this.secondaryWeapon);
-      const color = weaponDef ? weaponDef.barColor : 0x00ffff;
+
+      // Get color with fallback for legendary weapons
+      let color = weaponDef ? weaponDef.barColor : 0x00ffff;
+
+      // Ensure specific weapons get the right color (fallback for any lookup issues)
+      if (this.secondaryWeapon === 'timeFreeze') {
+        color = 0xffdd00; // Legendary gold
+      } else if (this.secondaryWeapon === 'barrierRegen') {
+        color = 0x0088ff; // Uncommon blue
+      }
       const textColor = '#ffffff';
       
       let charges = 0;
@@ -2248,6 +2346,12 @@ triggerLightningChain() {
       } else if (this.secondaryWeapon === 'teleportStrike') {
         charges = this.teleportStrikeCharges;
         maxCharges = weaponDef?.charges || 4;
+      } else if (this.secondaryWeapon === 'timeFreeze') {
+        charges = this.timeFreezeCharges;
+        maxCharges = weaponDef?.charges || 1;
+      } else if (this.secondaryWeapon === 'barrierRegen') {
+        charges = this.barrierRegenCharges;
+        maxCharges = weaponDef?.charges || 1;
       }
       
       this.secondaryWeaponText?.setText(this.secondaryWeapon.toUpperCase());
@@ -2345,21 +2449,45 @@ triggerLightningChain() {
     const primary = this.devPrimaryWeapons[this.devPrimaryIndex];
     const secondary = this.devSecondaryWeapons[this.devSecondaryIndex];
     const shield = this.devShieldWeapons[this.devShieldIndex];
-    const utility = this.devUtilityWeapons[this.devUtilityIndex];
-    
+
     this.devWeaponUI?.setText(
-      `DEV PRIMARY: ${primary} (Q/E to cycle, 1 to apply)\n` +
-      `DEV SECONDARY: ${secondary} (Z/C to cycle, 2 to apply)\n` +
-      `DEV SHIELD: ${shield} (A/D to cycle, 3 to apply)\n` +
-      `DEV UTILITY: ${utility} (R/F to cycle, 4 to apply)`
+      `DEV PRIMARY: ${primary} (Q/E to cycle, 1 to equip)\n` +
+      `DEV SECONDARY: ${secondary} (Z/C to cycle, 2 to equip)\n` +
+      `DEV SHIELD: ${shield} (A/D to cycle, 3 to equip)\n` +
+      `Use X to trigger secondary weapons after equipping`
     );
   }
 
-  createWeaponGlow(color: number, duration: number, slot: 'primary' | 'secondary' | 'shield') {
+  createWeaponPickupFlash(color: number, slot: 'primary' | 'secondary') {
+    // Create temporary flash effect for weapon pickup
+    const flash = this.add.graphics();
+    flash.fillStyle(color, 0.6);
+    
+    // Different sizes for different slots
+    const radius = slot === 'primary' ? 45 : 35;
+    
+    flash.fillCircle(0, 0, radius);
+    flash.x = this.player.x;
+    flash.y = this.player.y;
+    flash.setDepth(this.player.depth - 1);
+    
+    // Quick flash animation (1 second total)
+    this.tweens.add({
+      targets: flash,
+      scaleX: { from: 0.5, to: 1.5 },
+      scaleY: { from: 0.5, to: 1.5 },
+      alpha: { from: 0.8, to: 0 },
+      duration: 1000,
+      ease: 'Power2.easeOut',
+      onComplete: () => flash.destroy()
+    });
+  }
+
+  createWeaponGlow(color: number, _duration: number, slot: 'primary' | 'secondary' | 'shield') {
     // Remove existing glow for this slot
     this.clearWeaponGlow(slot);
 
-    // Create persistent glow
+    // Create persistent glow (only used for shields now)
     const glow = this.add.graphics();
     glow.fillStyle(color, 0.4);
     
@@ -2561,15 +2689,34 @@ triggerLightningChain() {
   }
 
   activateTimeFreezePowerUp() {
-    // Time Freeze is a utility weapon - instant effect
+    // Time Freeze is now a secondary weapon - manual activation
     console.log('⏰ Time Freeze activated! All enemies frozen for 3 seconds.');
     
-    // Freeze all aliens
+    // Set freeze flag
+    this.timeFreezeActive = true;
+    
+    // Screen flash effect
+    const dimensions = getGameDimensions();
+    const flash = this.add.rectangle(dimensions.width / 2, dimensions.height / 2, dimensions.width, dimensions.height, 0x88ccff, 0.3);
+    flash.setDepth(999);
+    this.tweens.add({
+      targets: flash,
+      alpha: 0,
+      duration: 300,
+      onComplete: () => flash.destroy()
+    });
+    
+    // Freeze all aliens and store their physics state
     this.invaders.children.entries.forEach((invader) => {
       const alien = invader as Phaser.Physics.Arcade.Sprite;
-      alien.setData('originalVelocityX', alien.body?.velocity.x || 0);
-      alien.setData('originalVelocityY', alien.body?.velocity.y || 0);
-      alien.setVelocity(0, 0);
+      if (alien.body) {
+        alien.setData('originalVelocityX', alien.body.velocity.x);
+        alien.setData('originalVelocityY', alien.body.velocity.y);
+        alien.setData('originalAccelerationX', alien.body.acceleration?.x || 0);
+        alien.setData('originalAccelerationY', alien.body.acceleration?.y || 0);
+        alien.body.setVelocity(0, 0);
+        alien.body.setAcceleration(0, 0);
+      }
       alien.setTint(0x88ccff); // Blue tint to show frozen
     });
     
@@ -2584,27 +2731,32 @@ triggerLightningChain() {
     
     // Unfreeze after 3 seconds
     this.time.delayedCall(3000, () => {
+      this.timeFreezeActive = false;
+      
       this.invaders.children.entries.forEach((invader) => {
         const alien = invader as Phaser.Physics.Arcade.Sprite;
-        if (alien.active) {
+        if (alien.active && alien.body) {
           const origX = alien.getData('originalVelocityX') || 0;
           const origY = alien.getData('originalVelocityY') || 0;
-          alien.setVelocity(origX, origY);
+          const origAccelX = alien.getData('originalAccelerationX') || 0;
+          const origAccelY = alien.getData('originalAccelerationY') || 0;
+          alien.body.setVelocity(origX, origY);
+          alien.body.setAcceleration(origAccelX, origAccelY);
           alien.clearTint();
         }
       });
       
       this.alienBullets.children.entries.forEach((bullet) => {
         const b = bullet as Phaser.Physics.Arcade.Sprite;
-        if (b.active) {
+        if (b.active && b.body) {
           const origX = b.getData('originalVelocityX') || 0;
           const origY = b.getData('originalVelocityY') || 0;
-          b.setVelocity(origX, origY);
+          b.body.setVelocity(origX, origY);
           b.clearTint();
         }
       });
       
-      console.log('⏰ Time Freeze ended.');
+      console.log('⏰ Time Freeze ended - enemies unfrozen');
     });
   }
 
