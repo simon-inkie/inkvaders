@@ -4,6 +4,7 @@ import { getGameDimensions } from './orientation';
 import { BootScene } from './scenes/Boot';
 import { MenuScene } from './scenes/Menu';
 import { GameScene } from './scenes/Game';
+import { ResultsScene } from './scenes/Results';
 
 
 const dimensions = getGameDimensions();
@@ -21,7 +22,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false
     }
   },
-  scene: [BootScene, MenuScene, GameScene],
+  scene: [BootScene, MenuScene, GameScene, ResultsScene],
   fps: {
     target: CONFIG.TARGET_FPS,
     forceSetTimeOut: true

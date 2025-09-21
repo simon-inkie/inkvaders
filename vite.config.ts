@@ -10,7 +10,12 @@ export default defineConfig({
     sourcemap: true
   },
   define: {
-    'process.env': {}
+    'process.env': {
+      VITE_API_BASE: "http://localhost:3001",
+      VITE_BUILD_VERSION: "0.1",
+      VITE_ORIENTATION: "portrait",
+      VITE_MOUSE_CONTROLS: "false"
+    }
   },
   publicDir: 'public'
 });

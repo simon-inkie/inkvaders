@@ -69,7 +69,7 @@ export const GAME_MECHANICS = {
     shootingChance: 0.005, // 0.5% chance per frame (~1-2 shots per second total)
     shootingChanceIncreasePerWave: 0.001, // +0.1% per wave
     bulletSpeed: 180,   // 60% of player bullet speed
-    dropDistance: 20    // Pixels to drop when hitting screen edge
+    dropDistance: 24    // Pixels to drop when hitting screen edge
   } as AlienConfig,
 
   player: {

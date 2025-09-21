@@ -65,6 +65,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
+    // Reset persistent state
+    this.score = 0;
+    this.lives = GAME_MECHANICS.player.startingLives;
+    this.wave = 1;
+
     const dimensions = getGameDimensions();
     const playerPos = getPlayerPosition(dimensions);
 
@@ -149,7 +154,14 @@ export class GameScene extends Phaser.Scene {
     for (let row = 0; row < formation.rows; row++) {
       for (let col = 0; col < formation.cols; col++) {
         const x = startX + (col * formation.spacing);
-        const y = formation.startY + (row * 40);
+        let y = formation.startY;
+        if (row === 0) {
+          y += row * 41; // Green
+        } else if (row <= 2) {
+          y += row * 46; // Blue
+        } else {
+          y += row * 45; // Purple
+        }
         
         // Classic Space Invaders formation - different sprites per row
         let invaderType = 'invader_green_1';  // Default
@@ -556,27 +568,37 @@ export class GameScene extends Phaser.Scene {
   }
 
   fireAlienBullet(x: number, y: number) {
-    const bullet = this.physics.add.sprite(x, y + 10, 'bullet');
-    bullet.setTint(0xff0000); // Red alien bullets
+    const bullet = this.physics.add.sprite(x, y + 10, 'alien_bullet');
+    bullet.setScale(1);
+    bullet.setDepth(10);
     this.alienBullets.add(bullet);
-    bullet.setVelocityY(CONFIG.BULLET_SPEED * 0.6); // Slower than player bullets
-    bullet.body.setSize(2, 8);
+    bullet.setVelocityY(CONFIG.BULLET_SPEED * 0.6);
+    bullet.body.setSize(8, 24);
   }
 
   playerHitByBullet(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     (bullet as Phaser.GameObjects.GameObject).destroy();
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
-    
+    // Flash lives indicator
+    this.tweens.add({
+      targets: this.livesText,
+      scale: { from: 1, to: 1.5 },
+      yoyo: true,
+      duration: 150,
+      repeat: 2,
+      onStart: () => this.livesText.setTint(0xff0000),
+      onComplete: () => this.livesText.clearTint()
+    });
+    // Screen flash
+    this.cameras.main.flash(200, 255, 0, 0);
     // Create explosion at player position
     this.createExplosion(this.player.x, this.player.y);
-    
     // Brief invincibility/flash effect
     this.player.setTint(0xff0000);
     this.time.delayedCall(200, () => {
       this.player.clearTint();
     });
-    
     if (this.lives <= 0) {
       this.gameOver();
     }
@@ -696,7 +718,35 @@ export class GameScene extends Phaser.Scene {
 
   gameOver() {
     console.log('Game Over! Score:', this.score);
-    this.scene.start('Menu');
+    // Fade out gameplay
+    this.cameras.main.fade(500, 0, 0, 0);
+    this.time.delayedCall(500, () => {
+      this.cameras.main.resetFX();
+      const centerX = this.cameras.main.centerX;
+      const centerY = this.cameras.main.centerY;
+      const gameOverText = this.add.text(centerX, centerY, 'GAME OVER', {
+        fontSize: '64px',
+        color: '#ff0044',
+        fontFamily: 'monospace',
+        stroke: '#fff',
+        strokeThickness: 6
+      }).setOrigin(0.5);
+      this.tweens.add({
+        targets: gameOverText,
+        scale: { from: 0.5, to: 1.2 },
+        yoyo: true,
+        duration: 800
+      });
+    /*  this.add.text(centerX, centerY + 80, `Score: ${this.score}`, {
+        fontSize: '32px',
+        color: '#fff',
+        fontFamily: 'monospace',
+        stroke: '#000',
+        strokeThickness: 4
+      }).setOrigin(0.5);*/
+      // Show for 2s, then go to Results
+      this.time.delayedCall(2000, () => this.scene.start('Results', { score: this.score }));
+    });
   }
 
   createExplosion(x: number, y: number) {
@@ -1156,44 +1206,11 @@ export class GameScene extends Phaser.Scene {
     // Apply basic weapon effect (temporary visual feedback)
     this.applyWeaponEffect(weaponType, rarity);
     
-    // Debug: forcibly reset player visibility/alpha after any power-up collection
-    console.log('DEBUG: Player alpha before reset:', this.player.alpha, 'visible:', this.player.visible);
+
     this.player.setAlpha(1);
     this.player.setVisible(true);
     this.player.setDepth(1000);
-    setTimeout(() => {
-      console.log('DEBUG: Player alpha after 100ms:', this.player.alpha, 'visible:', this.player.visible, 'depth:', this.player.depth, 'x:', this.player.x, 'y:', this.player.y);
-    }, 100);
-    
-    // Aggressive debug: log player state every frame for 2 seconds
-    let debugFrames = 0;
-    const debugInterval = this.time.addEvent({
-      delay: 16,
-      callback: () => {
-        debugFrames++;
-        console.log(`DEBUG_FRAME ${debugFrames}: alpha=${this.player.alpha}, visible=${this.player.visible}, depth=${this.player.depth}, x=${this.player.x}, y=${this.player.y}`);
-        if (debugFrames > 120) debugInterval.remove();
-      },
-      loop: true
-    });
 
-    // Log all display objects at player's position and their depths after 200ms
-    setTimeout(() => {
-      const playerX = this.player.x, playerY = this.player.y;
-      const objects = this.children.list.filter(obj => {
-        // Only log objects within 10px of player
-        return obj.x && Math.abs(obj.x - playerX) < 10 && obj.y && Math.abs(obj.y - playerY) < 10;
-      });
-      console.log('DEBUG: Display objects near player after collection:', objects.map(o => ({
-        type: o.type || o.constructor.name,
-        alpha: o.alpha,
-        visible: o.visible,
-        depth: o.depth,
-        x: o.x,
-        y: o.y
-      })));
-    }, 200);
-    
     drop.destroy();
   }
 

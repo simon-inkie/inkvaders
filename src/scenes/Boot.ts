@@ -72,9 +72,15 @@ export class BootScene extends Phaser.Scene {
     // Classic crab pattern - frame 1 (arms down)
     greenInvader1.fillRect(4, 0, 4, 4);   greenInvader1.fillRect(20, 0, 4, 4);  // Antennae
     greenInvader1.fillRect(8, 4, 16, 4);  // Head
-    greenInvader1.fillRect(4, 8, 24, 4);  // Body
-    greenInvader1.fillRect(0, 12, 8, 4);  greenInvader1.fillRect(12, 12, 8, 4);  greenInvader1.fillRect(24, 12, 8, 4); // Legs down
-    greenInvader1.generateTexture('invader_green_1', 32, 16);
+    greenInvader1.fillRect(4, 8, 24, 8);  // Body (was 4, now 8)
+    greenInvader1.fillRect(0, 16, 8, 4);  // Legs (was y=12, now y=16)
+    greenInvader1.fillRect(12, 16, 8, 4);
+    greenInvader1.fillRect(24, 16, 8, 4);
+    // Eyes
+    greenInvader1.fillStyle(0x000000)
+    greenInvader1.fillRect(10, 6, 3, 3); // Left eye
+    greenInvader1.fillRect(19, 6, 3, 3); // Right eye
+    greenInvader1.generateTexture('invader_green_1', 32, 20); // was 16, now 20
     greenInvader1.destroy();
 
     // Green invader frame 2 (arms up)
@@ -82,30 +88,50 @@ export class BootScene extends Phaser.Scene {
     greenInvader2.fillStyle(0x00ff00);
     greenInvader2.fillRect(4, 0, 4, 4);   greenInvader2.fillRect(20, 0, 4, 4);  // Antennae
     greenInvader2.fillRect(8, 4, 16, 4);  // Head
-    greenInvader2.fillRect(4, 8, 24, 4);  // Body
+    greenInvader2.fillRect(4, 8, 24, 8);  // Body (was 4, now 8)
     greenInvader2.fillRect(0, 8, 4, 4);   greenInvader2.fillRect(28, 8, 4, 4);   // Arms up
-    greenInvader2.fillRect(8, 12, 4, 4);  greenInvader2.fillRect(20, 12, 4, 4);  // Legs up
-    greenInvader2.generateTexture('invader_green_2', 32, 16);
+    // Move legs down by 4px
+    greenInvader2.fillRect(8, 16, 4, 4);  greenInvader2.fillRect(20, 16, 4, 4);  // Legs up (was y=12, now y=16)
+    // Eyes
+    greenInvader2.fillStyle(0xff00ff);
+    greenInvader2.fillRect(10, 6, 3, 3); // Left eye
+    greenInvader2.fillRect(19, 6, 3, 3); // Right eye
+    greenInvader2.generateTexture('invader_green_2', 32, 20); // was 16, now 20
     greenInvader2.destroy();
 
-    // Blue invader frame 1 (middle rows - "octopus" style)  
+    // Blue invader frame 1 (middle rows - "octopus" style)
     const blueInvader1 = this.add.graphics();
     blueInvader1.fillStyle(0x00aaff);
     blueInvader1.fillRect(8, 0, 16, 4);   // Head
-    blueInvader1.fillRect(4, 4, 24, 8);   // Body
-    blueInvader1.fillRect(0, 12, 4, 4);   blueInvader1.fillRect(8, 12, 4, 4);   // Tentacles frame 1
-    blueInvader1.fillRect(20, 12, 4, 4);  blueInvader1.fillRect(28, 12, 4, 4);
-    blueInvader1.generateTexture('invader_blue_1', 32, 16);
+    blueInvader1.fillRect(4, 4, 24, 12);   // Body (was 8, now 12)
+    blueInvader1.fillRect(0, 16, 4, 4);   blueInvader1.fillRect(8, 16, 4, 4);   // Tentacles frame 1 (was y=12, now y=16)
+    blueInvader1.fillRect(20, 16, 4, 4);  blueInvader1.fillRect(28, 16, 4, 4);
+    // Eyes
+    blueInvader1.fillStyle(0x00ff0000);
+    blueInvader1.fillRect(12, 8, 3, 2); // Left eye
+    blueInvader1.fillRect(17, 8, 3, 2); // Right eye
+  /*  blueInvader1.fillRect(14, 10, 3, 2); // mouth
+    blueInvader1.fillRect(12, 12, 2, 2); // mouth
+    blueInvader1.fillRect(17, 12, 2, 2); // mouth*/
+    blueInvader1.generateTexture('invader_blue_1', 32, 20); // was 16, now 20
     blueInvader1.destroy();
+
 
     // Blue invader frame 2 (tentacles wiggle)
     const blueInvader2 = this.add.graphics();
     blueInvader2.fillStyle(0x00aaff);
     blueInvader2.fillRect(8, 0, 16, 4);   // Head
-    blueInvader2.fillRect(4, 4, 24, 8);   // Body
-    blueInvader2.fillRect(4, 12, 4, 4);   blueInvader2.fillRect(12, 12, 4, 4);  // Tentacles frame 2 (shifted)
-    blueInvader2.fillRect(16, 12, 4, 4);  blueInvader2.fillRect(24, 12, 4, 4);
-    blueInvader2.generateTexture('invader_blue_2', 32, 16);
+    blueInvader2.fillRect(4, 4, 24, 12);   // Body (was 8, now 12)
+    blueInvader2.fillRect(4, 16, 4, 4);   blueInvader2.fillRect(12, 16, 4, 4);  // Tentacles frame 2 (was y=12, now y=16)
+    blueInvader2.fillRect(16, 16, 4, 4);  blueInvader2.fillRect(24, 16, 4, 4);
+    // Eyes
+    blueInvader2.fillStyle(0x000000);
+    blueInvader2.fillRect(12, 8, 3, 2); // Left eye
+    blueInvader2.fillRect(17, 8, 3, 2); // Right eye
+    /*blueInvader2.fillRect(14, 10, 3, 2); // mouth
+    blueInvader2.fillRect(12, 12, 2, 2); // mouth
+    blueInvader2.fillRect(17, 12, 2, 2); // mouth*/
+    blueInvader2.generateTexture('invader_blue_2', 32, 20); // was 16, now 20
     blueInvader2.destroy();
 
     // Purple invader frame 1 (bottom rows - "squid" style)
@@ -114,7 +140,12 @@ export class BootScene extends Phaser.Scene {
     purpleInvader1.fillRect(12, 0, 8, 4);  // Top
     purpleInvader1.fillRect(8, 4, 16, 8);  // Main body
     purpleInvader1.fillRect(4, 12, 4, 4);  purpleInvader1.fillRect(12, 12, 8, 4);  purpleInvader1.fillRect(24, 12, 4, 4); // Bottom frame 1
-    purpleInvader1.generateTexture('invader_purple_1', 32, 16);
+    purpleInvader1.fillRect(14, 16, 4, 4);
+    // Eyes
+    purpleInvader1.fillStyle(0x000000);
+    purpleInvader1.fillRect(15, 5, 2, 2); // Left eye
+    purpleInvader1.fillRect(19, 5, 2, 2); // Right eye
+    purpleInvader1.generateTexture('invader_purple_1', 32, 24)
     purpleInvader1.destroy();
 
     // Purple invader frame 2 (squid wiggle)
@@ -123,15 +154,39 @@ export class BootScene extends Phaser.Scene {
     purpleInvader2.fillRect(12, 0, 8, 4);  // Top
     purpleInvader2.fillRect(8, 4, 16, 8);  // Main body
     purpleInvader2.fillRect(0, 12, 4, 4);  purpleInvader2.fillRect(8, 12, 16, 4);  purpleInvader2.fillRect(28, 12, 4, 4); // Bottom frame 2 (wider)
-    purpleInvader2.generateTexture('invader_purple_2', 32, 16);
+    purpleInvader2.fillRect(14, 16, 4, 4); // Extra square at bottom middle
+    // Eyes
+    purpleInvader2.fillStyle(0xffffff);
+    purpleInvader2.fillRect(15, 5, 2, 2); // Left eye
+    purpleInvader2.fillRect(19, 5, 2, 2); // Right eye
+    purpleInvader2.generateTexture('invader_purple_2', 32, 24);
     purpleInvader2.destroy();
 
-    // Classic white bullet
-    const bullet = this.add.graphics();
-    bullet.fillStyle(0xffffff);
-    bullet.fillRect(0, 0, 2, 8);
-    bullet.generateTexture('bullet', 2, 8);
-    bullet.destroy();
+    // Player bullet (simple white vertical rectangle)
+    const playerBullet = this.add.graphics();
+    playerBullet.fillStyle(0xffffff);
+    playerBullet.fillRect(0, 0, 2, 16);
+    playerBullet.generateTexture('bullet', 4, 16);
+    playerBullet.destroy();
+
+    // Alien bullet (shorter, same width, red with orange tip)
+    const alienBullet = this.add.graphics();
+    alienBullet.fillStyle(0xff2200); // Red body
+    // Draw a 4px wide zig-zag
+    alienBullet.beginPath();
+    alienBullet.moveTo(2, 0);
+    alienBullet.lineTo(4, 4);
+    alienBullet.lineTo(0, 8);
+    alienBullet.lineTo(4, 12);
+    alienBullet.lineTo(0, 16);
+    alienBullet.lineTo(2, 18);
+    alienBullet.closePath();
+    alienBullet.fillPath();
+    // Orange tip
+    alienBullet.fillStyle(0xffa500);
+    alienBullet.fillRect(0, 18, 4, 6);
+    alienBullet.generateTexture('alien_bullet', 4, 24);
+    alienBullet.destroy();
 
     // Barrier/Shield blocks (destructible)
     const barrier = this.add.graphics();

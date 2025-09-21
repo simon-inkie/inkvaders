@@ -1,7 +1,7 @@
 export const CONFIG = {
-  // Game dimensions - back to landscape
-  GAME_WIDTH: 1280,
-  GAME_HEIGHT: 720,
+  // Game dimensions - force portrait for dev realism
+  GAME_WIDTH: 720,
+  GAME_HEIGHT: 1280,
   
   // Performance
   TARGET_FPS: 60,
@@ -21,10 +21,10 @@ export const CONFIG = {
     START: ['Enter'],
     PAUSE: ['KeyP', 'Escape']
   },
-  
+
   // Environment
   API_BASE: import.meta.env.VITE_API_BASE || 'http://localhost:3001',
   BUILD_VERSION: import.meta.env.VITE_BUILD_VERSION || '0.1',
-  ORIENTATION: import.meta.env.VITE_ORIENTATION || 'portrait', // Default to portrait for Pi
+  ORIENTATION: import.meta.env.VITE_ORIENTATION || 'portrait', // Force portrait for dev realism
   MOUSE_CONTROLS: import.meta.env.VITE_MOUSE_CONTROLS === 'true' // Default to false, must explicitly enable
 };

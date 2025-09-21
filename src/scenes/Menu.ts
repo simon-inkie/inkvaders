@@ -14,6 +14,10 @@ export class MenuScene extends Phaser.Scene {
     const dimensions = getGameDimensions();
     const { width, height } = dimensions;
 
+    // Immediately start Game scene for dev/testing
+    this.scene.start('Game');
+    return;
+
     // Title - Classic retro style
     const title = this.add.text(width / 2, height / 4, 'SPACE INK-VADERS', {
       fontSize: '48px',
