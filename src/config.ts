@@ -25,6 +25,6 @@ export const CONFIG = {
   // Environment
   API_BASE: import.meta.env.VITE_API_BASE || 'http://localhost:3001',
   BUILD_VERSION: import.meta.env.VITE_BUILD_VERSION || '0.1',
-  ORIENTATION: import.meta.env.VITE_ORIENTATION || 'landscape', // Force portrait for dev realism
+  ORIENTATION: import.meta.env.VITE_ORIENTATION || 'portrait', // Force portrait for dev realism
   MOUSE_CONTROLS: import.meta.env.VITE_MOUSE_CONTROLS === 'true' // Default to false, must explicitly enable
 };

@@ -15,7 +15,7 @@ export default defineConfig({
       VITE_API_BASE_PROD: "http://localhost:3000",
       VITE_USE_MOCK_API: "false", // Set to "true" to use mock API
       VITE_BUILD_VERSION: "0.1",
-      VITE_ORIENTATION: "landscape",
+      VITE_ORIENTATION: "portrait",
       VITE_MOUSE_CONTROLS: "false"
     }
   },

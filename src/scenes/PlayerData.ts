@@ -29,7 +29,7 @@ export class PlayerDataScene extends Phaser.Scene {
     const centerY = dimensions.height / 2;
 
     // Create background
-    this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000033, 0.9);
+    this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000000, 0.9);
 
     // Title
     this.titleText = this.add.text(centerX, centerY - 200, 'SPACE INK-VADERS', {
