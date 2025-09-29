@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PlayerDataManager } from './PlayerData';
+import { GameScene } from './Game';
 
 export class ResultsScene extends Phaser.Scene {
   private score: number = 0;
@@ -10,19 +11,19 @@ export class ResultsScene extends Phaser.Scene {
 
   init(data: { score?: number }) {
     this.score = data.score ?? 0;
-    
-    // Save score to player data
+
+    // Save score temporarily for the leaderboard modal
     if (this.score > 0) {
-      PlayerDataManager.updatePlayerScore(this.score);
+      PlayerDataManager.saveTemporaryScore(this.score);
     }
   }
 
   create() {
     const { width, height } = this.cameras.main;
     
-    // Check if this is a new high score
-    const previousBest = PlayerDataManager.getTopScore();
-    const isNewHighScore = this.score > 0 && this.score > previousBest;
+    // Since we cleared player data, we can't check previous high score easily
+    // For lead gen, we'll just celebrate any decent score
+    const isNewHighScore = this.score > 1000; // Celebrate scores above 1000
     
     this.add.text(width / 2, height / 2 - 100, 'GAME OVER', {
       fontSize: '64px',
@@ -68,14 +69,14 @@ export class ResultsScene extends Phaser.Scene {
       color: '#888888',
       fontFamily: 'monospace'
     }).setOrigin(0.5);
-
+/*
     // Keyboard instructions
     this.add.text(width / 2, height / 2 + 150, 'ENTER=Play Again | L=Leaderboard | Any Key=Skip', {
       fontSize: '12px',
       color: '#666666',
       fontFamily: 'monospace'
     }).setOrigin(0.5);
-
+*/
     let countdown = 3;
     const countdownText = this.add.text(width / 2, height / 2 + 70, countdown.toString(), {
       fontSize: '20px',
@@ -90,49 +91,14 @@ export class ResultsScene extends Phaser.Scene {
         if (countdown > 0) {
           countdownText.setText(countdown.toString());
         } else {
+          // Stop the Game scene to trigger cleanup before going to Leaderboard
+          this.scene.stop('Game');
           this.scene.start('Leaderboard', { fromGameOver: true });
         }
       },
       repeat: 2
     });
 
-    // Manual navigation buttons
-    const leaderboardButton = this.add.text(width / 2 - 80, height / 2 + 120, 'LEADERBOARD', {
-      fontSize: '20px',
-      color: '#00ff00',
-      fontFamily: 'monospace',
-      backgroundColor: '#003300',
-      padding: { left: 12, right: 12, top: 6, bottom: 6 }
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-    const playAgain = this.add.text(width / 2 + 80, height / 2 + 120, 'PLAY AGAIN', {
-      fontSize: '20px',
-      color: '#ffffff',
-      fontFamily: 'monospace',
-      backgroundColor: '#333333',
-      padding: { left: 12, right: 12, top: 6, bottom: 6 }
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-    // Button interactions
-    leaderboardButton.on('pointerdown', () => {
-      countdownTimer.destroy();
-      this.scene.start('Leaderboard', { fromGameOver: true });
-    });
-
-    playAgain.on('pointerdown', () => {
-      countdownTimer.destroy();
-      if (!PlayerDataManager.hasPlayerData()) {
-        this.scene.start('PlayerData');
-      } else {
-        this.scene.start('Game');
-      }
-    });
-
-    // Hover effects
-    leaderboardButton.on('pointerover', () => leaderboardButton.setTint(0xcccccc));
-    leaderboardButton.on('pointerout', () => leaderboardButton.clearTint());
-    playAgain.on('pointerover', () => playAgain.setTint(0xcccccc));
-    playAgain.on('pointerout', () => playAgain.clearTint());
 
     // Keyboard controls
     const enterKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
@@ -143,12 +109,18 @@ export class ResultsScene extends Phaser.Scene {
       if (!PlayerDataManager.hasPlayerData()) {
         this.scene.start('PlayerData');
       } else {
+        // Force complete restart of Game scene to ensure wave 1 start
+        this.scene.stop('Game');
+        this.scene.remove('Game');
+        this.scene.add('Game', GameScene, false);
         this.scene.start('Game');
       }
     });
 
     lKey.on('down', () => {
       countdownTimer.destroy();
+      // Stop the Game scene to trigger cleanup before going to Leaderboard
+      this.scene.stop('Game');
       this.scene.start('Leaderboard', { fromGameOver: true });
     });
 
@@ -156,6 +128,8 @@ export class ResultsScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown', (event: KeyboardEvent) => {
       if (event.code !== 'Enter' && event.code !== 'KeyL') {
         countdownTimer.destroy();
+        // Stop the Game scene to trigger cleanup before going to Leaderboard
+        this.scene.stop('Game');
         this.scene.start('Leaderboard', { fromGameOver: true });
       }
     });

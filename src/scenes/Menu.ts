@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { getGameDimensions } from '../orientation';
 import { PlayerDataManager } from './PlayerData';
+import { getAudioManager } from '../audio/AudioManager';
 
 export class MenuScene extends Phaser.Scene {
   private keys!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -34,8 +35,8 @@ export class MenuScene extends Phaser.Scene {
     // Player info
     const playerData = PlayerDataManager.getPlayerData();
     if (playerData) {
-      this.playerInfoText = this.add.text(width / 2, height / 2 - 50, 
-        `Welcome back, ${playerData.name}!\nBest Score: ${PlayerDataManager.getTopScore().toLocaleString()}`, {
+      this.playerInfoText = this.add.text(width / 2, height / 2 - 120, 
+        `Best Score: ${PlayerDataManager.getTopScore().toLocaleString()}`, {
         fontSize: '16px',
         color: '#00ff88',
         fontFamily: 'monospace',
@@ -44,16 +45,17 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Play button
-    this.playButton = this.add.text(width / 2, height / 2, 'PLAY GAME', {
+    this.playButton = this.add.text(width / 2, height / 2 - 50, 'PLAY GAME', {
       fontSize: '28px',
       color: '#00ff00',
       fontFamily: 'monospace',
       backgroundColor: '#003300',
-      padding: { x: 20, y: 10 }
+      padding: { x: 20, y: 10 },
+      align: 'center'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
     // Leaderboard button
-    this.leaderboardButton = this.add.text(width / 2, height / 2 + 60, 'LEADERBOARD', {
+    this.leaderboardButton = this.add.text(width / 2, height / 2 + 20, 'LEADERBOARD', {
       fontSize: '20px',
       color: '#ffffff',
       fontFamily: 'monospace',
@@ -109,9 +111,15 @@ export class MenuScene extends Phaser.Scene {
 
 
     // Keyboard instructions
-    this.add.text(width / 2, height - 50, 'ENTER=Play | L=Leaderboard', {
+  /* this.add.text(width / 2, height - 50, 'ENTER=Play | L=Leaderboard', {
       fontSize: '14px',
       color: '#888888',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+    */
+    this.add.text(width / 2, height - 50, 'Right Arrow = Right, Left Arrow = Left, Space = Primary Weapon, X = Secondary Weapon', {
+      fontSize: '14px',
+      color: '#666666',
       fontFamily: 'monospace'
     }).setOrigin(0.5);
 
@@ -124,12 +132,18 @@ export class MenuScene extends Phaser.Scene {
 
     // Input setup
     this.keys = this.input.keyboard!.createCursorKeys();
-    this.startKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
-    this.leaderboardKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.L);
+    //this.startKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+    //this.leaderboardKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.L);
 
     // Handle keyboard input
-    this.startKey.on('down', () => this.startGame());
-    this.leaderboardKey.on('down', () => this.showLeaderboard());
+    //this.startKey.on('down', () => this.startGame());
+    //this.leaderboardKey.on('down', () => this.showLeaderboard());
+
+    // Start background music
+    const audioManager = getAudioManager();
+    if (audioManager) {
+      audioManager.playWaveMusic(1, 0.4);
+    }
 
     console.log('Menu scene loaded');
   }
@@ -140,11 +154,11 @@ export class MenuScene extends Phaser.Scene {
 
   startGame() {
     // Check if player needs to register first
-    if (!PlayerDataManager.hasPlayerData()) {
-      this.scene.start('PlayerData');
-    } else {
+    //if (!PlayerDataManager.hasPlayerData()) {
+      //this.scene.start('PlayerData');
+    //} else {
       this.scene.start('Game');
-    }
+    //}
   }
 
   showLeaderboard() {

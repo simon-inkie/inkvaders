@@ -12,6 +12,7 @@ export const CONFIG = {
   BULLET_SPEED: 400,
   INVADER_SPEED: 50,
   LIVES: 3,
+  MAX_WAVES: 3, // Loop back to Wave 1 after this wave for continuous play
   
   // Controls
   CONTROLS: {
@@ -23,8 +24,11 @@ export const CONFIG = {
   },
 
   // Environment
-  API_BASE: import.meta.env.VITE_API_BASE || 'http://localhost:3001',
+  API_BASE: import.meta.env.VITE_API_BASE || 'https://localhost:3000',
   BUILD_VERSION: import.meta.env.VITE_BUILD_VERSION || '0.1',
   ORIENTATION: import.meta.env.VITE_ORIENTATION || 'portrait', // Force portrait for dev realism
-  MOUSE_CONTROLS: import.meta.env.VITE_MOUSE_CONTROLS === 'true' // Default to false, must explicitly enable
+  MOUSE_CONTROLS: import.meta.env.VITE_MOUSE_CONTROLS === 'true', // Default to false, must explicitly enable
+
+  // Theme system
+  THEME: import.meta.env.VITE_THEME || 'classic' // classic, brighton, spacex, competitors, crypto, startup
 };

@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { themeManager } from '../themes/ThemeManager';
+import { AudioManager, setAudioManager, getAudioManager } from '../audio/AudioManager';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -6,14 +8,15 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload() {
+    const width = this.cameras.main.width;
+    const height = this.cameras.main.height;
     // Loading bar
     const progressBar = this.add.graphics();
     const progressBox = this.add.graphics();
     progressBox.fillStyle(0x222222, 0.8);
-    progressBox.fillRect(240, 270, 320, 50);
+    progressBox.fillRect(width/2 - 160, height/2 - 25, 320, 50);
 
-    const width = this.cameras.main.width;
-    const height = this.cameras.main.height;
+
     const loadingText = this.make.text({
       x: width / 2,
       y: height / 2 - 50,
@@ -28,7 +31,7 @@ export class BootScene extends Phaser.Scene {
     this.load.on('progress', (value: number) => {
       progressBar.clear();
       progressBar.fillStyle(0xffffff, 1);
-      progressBar.fillRect(250, 280, 300 * value, 30);
+      progressBar.fillRect(width/2 - 150, height/2 - 15, 300 * value, 30);
     });
 
     this.load.on('complete', () => {
@@ -36,19 +39,178 @@ export class BootScene extends Phaser.Scene {
       progressBox.destroy();
       loadingText.destroy();
     });
+
+    // Initialize audio manager and load audio files
+    this.loadAudioAssets();
+
+    // Load theme-specific assets
+    this.loadThemeAssets();
+  }
+
+  private loadThemeAssets() {
+    const currentTheme = themeManager.getCurrentTheme();
+    console.log(`Loading assets for theme: ${currentTheme.displayName}`);
+
+    // Always preload Brighton and Competitor assets for runtime theme switching
+    this.loadThemeAssetsAtBoot('brighton');
+    this.loadThemeAssetsAtBoot('competitors');
+
+    if (currentTheme.name !== 'classic' && currentTheme.name !== 'brighton' && currentTheme.name !== 'competitors') {
+      // Load current theme assets if it's not classic, brighton, or competitors (since those are already loaded)
+      const assets = themeManager.getAssetMappings();
+
+      // Load alien frame assets individually
+      this.loadAlienFrames();
+
+      // Load other assets
+      assets.forEach(asset => {
+        const fullPath = themeManager.getAssetPath(asset.filename);
+
+        // Skip alien frames as they're handled separately
+        if (asset.key.includes('alien')) {
+          return;
+        }
+
+        if (asset.frames) {
+          // Animated sprite - load as spritesheet
+          this.load.spritesheet(asset.key, fullPath, {
+            frameWidth: asset.size.width,
+            frameHeight: asset.size.height,
+            endFrame: asset.frames - 1
+          });
+        } else {
+          // Static image
+          this.load.image(asset.key, fullPath);
+        }
+      });
+
+      // Set error handlers for missing assets
+      this.load.on('loaderror', (file: any) => {
+        console.warn(`Failed to load ${file.key}: ${file.src}`);
+        console.log('Will fall back to placeholder graphics for missing assets');
+      });
+    }
+
+    // For classic theme or fallbacks, we'll use programmatic graphics
+  }
+
+  private loadThemeAssetsAtBoot(themeName: string) {
+    console.log(`🎨 Preloading ${themeName} assets with unique keys`);
+
+    // Temporarily switch to target theme to get asset paths
+    const originalTheme = themeManager.getCurrentTheme();
+    themeManager.setTheme(themeName);
+
+    const assets = themeManager.getAssetMappings();
+
+    // Load alien frame assets individually with themed keys
+    this.loadAlienFramesWithThemePrefix(themeName);
+
+    // Load other theme assets with prefixed keys
+    assets.forEach(asset => {
+      const fullPath = themeManager.getAssetPath(asset.filename);
+      const themedKey = themeManager.getThemedAssetKey(asset.key, themeName);
+
+      // Skip alien frames as they're handled separately
+      if (asset.key.includes('alien')) {
+        return;
+      }
+
+      console.log(`📦 Loading ${themeName} asset: ${themedKey} from ${fullPath}`);
+
+      if (asset.frames) {
+        // Animated sprite - load as spritesheet
+        this.load.spritesheet(themedKey, fullPath, {
+          frameWidth: asset.size.width,
+          frameHeight: asset.size.height,
+          endFrame: asset.frames - 1
+        });
+      } else {
+        // Static image
+        this.load.image(themedKey, fullPath);
+      }
+    });
+
+    // Restore original theme
+    themeManager.setTheme(originalTheme.name);
+
+    // Set error handlers for missing theme assets
+    this.load.on('loaderror', (file: any) => {
+      console.warn(`Failed to load ${themeName} asset ${file.key}: ${file.src}`);
+      console.log(`Will fall back to placeholder graphics for missing ${themeName} assets`);
+    });
+  }
+
+  private loadAlienFrames() {
+    // Load individual alien frames using generic names (classic theme)
+    const entities = [
+      { key: 'alien1', frames: 3 },  // Type 1 (bottom rows, most common)
+      { key: 'alien2', frames: 3 },  // Type 2 (middle rows, medium)
+      { key: 'alien3', frames: 3 },  // Type 3 (top row, rare)
+      { key: 'ufo', frames: 3 }      // UFO boss
+    ];
+
+    entities.forEach(entity => {
+      // Load individual frame files
+      for (let i = 1; i <= entity.frames; i++) {
+        const frameKey = `${entity.key}_frame${i.toString().padStart(2, '0')}`;
+        const framePath = themeManager.getAssetPath(`${frameKey}.png`);
+        this.load.image(frameKey, framePath);
+      }
+    });
+  }
+
+  private loadAlienFramesWithThemePrefix(themeName: string) {
+    // Load individual alien frames with themed prefixes
+    const entities = [
+      { key: 'alien1', frames: 3 },  // Type 1 (bottom rows, most common)
+      { key: 'alien2', frames: 3 },  // Type 2 (middle rows, medium)
+      { key: 'alien3', frames: 3 },  // Type 3 (top row, rare)
+      { key: 'ufo', frames: 3 }      // UFO boss
+    ];
+
+    entities.forEach(entity => {
+      // Load individual frame files with theme prefix
+      for (let i = 1; i <= entity.frames; i++) {
+        const baseFrameKey = `${entity.key}_frame${i.toString().padStart(2, '0')}`;
+        const themedFrameKey = themeManager.getThemedAssetKey(baseFrameKey, themeName);
+        const framePath = themeManager.getAssetPath(`${baseFrameKey}.png`);
+
+        console.log(`👽 Loading ${themeName} alien frame: ${themedFrameKey} from ${framePath}`);
+        this.load.image(themedFrameKey, framePath);
+      }
+    });
+  }
+
+  private loadAudioAssets() {
+    console.log('🎵 Loading audio assets...');
+
+    // Initialize audio manager singleton
+    const audioManager = new AudioManager(this);
+    setAudioManager(audioManager);
+
+    // Load all audio files
+    audioManager.preloadAudio();
   }
 
   create() {
+    // Initialize audio cache after loading
+    getAudioManager().initialize();
+
+    // Set up theme manager checkers for runtime asset lookup
+    themeManager.setTextureChecker((key: string) => this.textures.exists(key));
+    themeManager.setAnimationChecker((key: string) => this.anims.exists(key));
+
     // Create placeholder graphics programmatically
     this.createPlaceholderGraphics();
-    
+
     // Create weapon drop sprites
     this.createWeaponDropSprites();
     this.createDeliveryVehicleSprites();
 
     // Create animations for invaders
     this.createInvaderAnimations();
-    
+
     console.log('Boot scene loaded');
     this.scene.start('Menu');
   }
@@ -162,6 +324,44 @@ export class BootScene extends Phaser.Scene {
     purpleInvader2.generateTexture('invader_purple_2', 32, 24);
     purpleInvader2.destroy();
 
+    // Orange invader frame 1 (new "spider" style - 8 legs)
+    const orangeInvader1 = this.add.graphics();
+    orangeInvader1.fillStyle(0xff8800); // Orange color
+    // Central body (smaller than others)
+    orangeInvader1.fillRect(12, 4, 8, 8);  // Main body
+    orangeInvader1.fillRect(10, 6, 12, 4); // Body extension
+    // 8 spider legs - frame 1 (legs extended outward)
+    orangeInvader1.fillRect(2, 2, 6, 2);   orangeInvader1.fillRect(24, 2, 6, 2);   // Top outer legs
+    orangeInvader1.fillRect(4, 8, 4, 2);   orangeInvader1.fillRect(24, 8, 4, 2);   // Middle outer legs
+    orangeInvader1.fillRect(2, 14, 6, 2);  orangeInvader1.fillRect(24, 14, 6, 2);  // Bottom outer legs
+    orangeInvader1.fillRect(8, 0, 4, 2);   orangeInvader1.fillRect(20, 0, 4, 2);   // Top inner legs
+    orangeInvader1.fillRect(8, 16, 4, 2);  orangeInvader1.fillRect(20, 16, 4, 2);  // Bottom inner legs
+    // Eyes (glowing red)
+    orangeInvader1.fillStyle(0xff0000);
+    orangeInvader1.fillRect(13, 7, 2, 2); // Left eye
+    orangeInvader1.fillRect(17, 7, 2, 2); // Right eye
+    orangeInvader1.generateTexture('invader_orange_1', 32, 20);
+    orangeInvader1.destroy();
+
+    // Orange invader frame 2 (legs pulled in for movement)
+    const orangeInvader2 = this.add.graphics();
+    orangeInvader2.fillStyle(0xff8800); // Orange color
+    // Central body (same as frame 1)
+    orangeInvader2.fillRect(12, 4, 8, 8);  // Main body
+    orangeInvader2.fillRect(10, 6, 12, 4); // Body extension
+    // 8 spider legs - frame 2 (legs pulled closer to body)
+    orangeInvader2.fillRect(4, 4, 4, 2);   orangeInvader2.fillRect(24, 4, 4, 2);   // Top outer legs (closer)
+    orangeInvader2.fillRect(6, 9, 3, 2);   orangeInvader2.fillRect(23, 9, 3, 2);   // Middle outer legs (closer)
+    orangeInvader2.fillRect(4, 12, 4, 2);  orangeInvader2.fillRect(24, 12, 4, 2);  // Bottom outer legs (closer)
+    orangeInvader2.fillRect(10, 2, 3, 2);  orangeInvader2.fillRect(19, 2, 3, 2);   // Top inner legs (closer)
+    orangeInvader2.fillRect(10, 14, 3, 2); orangeInvader2.fillRect(19, 14, 3, 2);  // Bottom inner legs (closer)
+    // Eyes (glowing yellow for frame 2)
+    orangeInvader2.fillStyle(0xffff00);
+    orangeInvader2.fillRect(13, 7, 2, 2); // Left eye
+    orangeInvader2.fillRect(17, 7, 2, 2); // Right eye
+    orangeInvader2.generateTexture('invader_orange_2', 32, 20);
+    orangeInvader2.destroy();
+
     // Player bullet (simple white vertical rectangle)
     const playerBullet = this.add.graphics();
     playerBullet.fillStyle(0xffffff);
@@ -236,6 +436,17 @@ export class BootScene extends Phaser.Scene {
       repeat: -1
     });
 
+    // Orange invader animation (new spider alien)
+    this.anims.create({
+      key: 'invader_orange_anim',
+      frames: [
+        { key: 'invader_orange_1' },
+        { key: 'invader_orange_2' }
+      ],
+      frameRate: 3, // Slightly faster than others for spider-like movement
+      repeat: -1
+    });
+
     // Explosion animation
     this.anims.create({
       key: 'explosion_anim',
@@ -261,6 +472,9 @@ export class BootScene extends Phaser.Scene {
       frameRate: 8, // Medium speed
       repeat: 0 // Play once
     });
+
+    // Theme animations (if assets exist)
+    this.createThemeAnimations();
   }
 
   createExplosionSprites() {
@@ -441,7 +655,7 @@ export class BootScene extends Phaser.Scene {
     // Propeller
     plane.fillStyle(0x666666);
     plane.fillRect(44, 14, 8, 4); // Propeller hub
-    plane.generateTexture('supply_plane', 52, 28);
+    plane.generateTexture('supply_plane_classic', 52, 28); // Classic version with different key
     plane.destroy();
 
     // Meteor (glowing rock with trail effect)
@@ -463,5 +677,143 @@ export class BootScene extends Phaser.Scene {
     meteorTrail.fillCircle(4, 4, 2);
     meteorTrail.generateTexture('meteor_trail', 8, 8);
     meteorTrail.destroy();
+
+    // i360 spike (placeholder for Brighton theme cutscene) - wider with 3D metallic effect
+    const i360Spike = this.add.graphics();
+
+    // Main spike with 3D metallic effect using different grays (longer now)
+    const spikeHeight = 1200; // Much longer spike
+    i360Spike.fillStyle(0xaaaaaa); // Light gray (highlight)
+    i360Spike.fillRect(4, 0, 32, spikeHeight); // Main spike body (wider: 32px, longer: 1200px)
+
+    // Left edge (darker for depth)
+    i360Spike.fillStyle(0x666666);
+    i360Spike.fillRect(4, 0, 4, spikeHeight);
+
+    // Right edge (lighter for highlight)
+    i360Spike.fillStyle(0xcccccc);
+    i360Spike.fillRect(32, 0, 4, spikeHeight);
+
+    // Center highlight strip
+    i360Spike.fillStyle(0xdddddd);
+    i360Spike.fillRect(18, 0, 4, spikeHeight);
+
+    // Base platform with 3D effect
+    i360Spike.fillStyle(0x888888); // Medium gray base
+    i360Spike.fillRect(0, spikeHeight - 40, 40, 16);
+    i360Spike.fillStyle(0x555555); // Dark edge
+    i360Spike.fillRect(0, spikeHeight - 40, 4, 16);
+    i360Spike.fillStyle(0xbbbbbb); // Light edge
+    i360Spike.fillRect(36, spikeHeight - 40, 4, 16);
+
+    // Top section where UFO would attach - with metallic finish
+    i360Spike.fillStyle(0xbbbbbb); // Lighter for attachment point
+    i360Spike.fillRect(8, 0, 24, 30);
+    i360Spike.fillStyle(0x999999); // Medium gray detail
+    i360Spike.fillRect(12, 5, 16, 20);
+
+    i360Spike.generateTexture('i360_spike', 40, spikeHeight);
+    i360Spike.destroy();
+  }
+
+  createThemeAnimations() {
+    // Create animations for classic and all themed versions
+    const themes = ['classic', 'brighton', 'competitors'];
+
+    themes.forEach(themeName => {
+      this.createAnimationsForTheme(themeName);
+    });
+  }
+
+  private createAnimationsForTheme(themeName: string) {
+    // Helper to get animation key for theme
+    const getAnimKey = (baseKey: string) => {
+      return themeName === 'classic' ? baseKey : `${themeName}_${baseKey}`;
+    };
+
+    // Helper to get frame key for theme
+    const getFrameKey = (baseKey: string) => {
+      return themeName === 'classic' ? baseKey : `${themeName}_${baseKey}`;
+    };
+
+    // Create alien1 animation (seagulls/bottom rows)
+    const alien1Frame1 = getFrameKey('alien1_frame01');
+    if (this.textures.exists(alien1Frame1)) {
+      const animationKey = getAnimKey('alien1_anim');
+      console.log(`🎬 Creating ${themeName} alien1 animation: ${animationKey} using frames: ${getFrameKey('alien1_frame01')}, ${getFrameKey('alien1_frame02')}, ${getFrameKey('alien1_frame03')}`);
+      this.anims.create({
+        key: animationKey,
+        frames: [
+          { key: getFrameKey('alien1_frame01') },
+          { key: getFrameKey('alien1_frame02') },
+          { key: getFrameKey('alien1_frame03') }
+        ],
+        frameRate: 4,
+        repeat: -1
+      });
+    } else {
+      console.log(`❌ ${themeName} alien1 frame not found: ${alien1Frame1}`);
+    }
+
+    // Create alien2 animation (taxis/top rows)
+    const alien2Frame1 = getFrameKey('alien2_frame01');
+    if (this.textures.exists(alien2Frame1)) {
+      this.anims.create({
+        key: getAnimKey('alien2_anim'),
+        frames: [
+          { key: getFrameKey('alien2_frame01') },
+          { key: getFrameKey('alien2_frame02') },
+          { key: getFrameKey('alien2_frame03') }
+        ],
+        frameRate: 2,
+        repeat: -1
+      });
+    }
+
+    // Create alien3 animation (wardens/middle rows)
+    const alien3Frame1 = getFrameKey('alien3_frame01');
+    if (this.textures.exists(alien3Frame1)) {
+      this.anims.create({
+        key: getAnimKey('alien3_anim'),
+        frames: [
+          { key: getFrameKey('alien3_frame01') },
+          { key: getFrameKey('alien3_frame02') },
+          { key: getFrameKey('alien3_frame03') }
+        ],
+        frameRate: 3,
+        repeat: -1
+      });
+    }
+
+    // Create UFO animation
+    const ufoFrame1 = getFrameKey('ufo_frame01');
+    if (this.textures.exists(ufoFrame1)) {
+      this.anims.create({
+        key: getAnimKey('ufo_anim'),
+        frames: [
+          { key: getFrameKey('ufo_frame01') },
+          { key: getFrameKey('ufo_frame02') },
+          { key: getFrameKey('ufo_frame03') }
+        ],
+        frameRate: 1, // Slow rotation for UFO
+        repeat: -1
+      });
+    }
+
+    // Create explosion animation
+    const explosion1 = getFrameKey('explosion_1');
+    if (this.textures.exists(explosion1)) {
+      this.anims.create({
+        key: getAnimKey('explosion_anim'),
+        frames: [
+          { key: getFrameKey('explosion_1') },
+          { key: getFrameKey('explosion_2') },
+          { key: getFrameKey('explosion_3') },
+          { key: getFrameKey('explosion_4') }
+        ],
+        frameRate: 8,
+        repeat: 0 // Play once
+      });
+    }
   }
 }

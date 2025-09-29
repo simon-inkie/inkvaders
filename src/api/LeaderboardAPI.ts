@@ -74,40 +74,88 @@ export interface PlayerStatsResponse {
 }
 
 export class LeaderboardAPI {
+  private static readonly DEFAULT_BASE_URL = 'https://localhost:3000';
+
+  private static getEnvVar(key: string): string | undefined {
+    const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any)?.env)
+      ? (import.meta as any).env
+      : undefined;
+    const metaValue = metaEnv?.[key];
+    if (typeof metaValue === 'string' && metaValue.trim().length > 0) {
+      return metaValue;
+    }
+
+    const processEnv = (globalThis as Record<string, any>)?.process?.env;
+    const processValue = processEnv?.[key];
+    if (typeof processValue === 'string' && processValue.trim().length > 0) {
+      return processValue;
+    }
+
+    return undefined;
+  }
+
   private static getApiBase(): string {
-    // Use production API if deployed, otherwise local dev
-    const isDev = window.location.hostname === 'localhost';
-    return isDev ? 'http://localhost:3000' : 'http://localhost:3000';
+    const base = this.getEnvVar('VITE_API_BASE')
+      ?? this.getEnvVar('VITE_API_BASE_PROD')
+      ?? this.getEnvVar('API_BASE')
+      ?? LeaderboardAPI.DEFAULT_BASE_URL;
+
+    const trimmed = base.trim();
+    const sanitized = trimmed.replace(/\/+$/, '');
+    return sanitized.length > 0 ? sanitized : LeaderboardAPI.DEFAULT_BASE_URL;
+  }
+
+  private static buildUrl(path: string): string {
+    const sanitizedPath = path.startsWith('/') ? path : `/${path}`;
+    return `${this.getApiBase()}${sanitizedPath}`;
+  }
+
+  private static getJsonHeaders(includeContentType = false): HeadersInit {
+    return includeContentType
+      ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+      : { Accept: 'application/json' };
+  }
+
+  private static async parseJson<T>(response: Response): Promise<T> {
+    const text = await response.text();
+
+    if (!response.ok) {
+      const suffix = text ? ` - ${text}` : '';
+      throw new Error(`API Error: ${response.status} ${response.statusText}${suffix}`);
+    }
+
+    if (!text) {
+      throw new Error('API Error: Response body was empty.');
+    }
+
+    try {
+      return JSON.parse(text) as T;
+    } catch (error) {
+      throw new Error('API Error: Failed to parse JSON response.');
+    }
   }
 
   /**
    * Submit a player's score to the leaderboard
    */
   static async submitScore(submission: ScoreSubmissionRequest): Promise<ScoreSubmissionResponse> {
-    const apiBase = this.getApiBase();
-    const url = `${apiBase}/api/scores`;
-    
+    const url = this.buildUrl('/api/scores');
+
     try {
-      console.log('🌐 Submitting score to API:', url);
-      
+      console.log('[LeaderboardAPI] Submitting score to API:', url);
+
       const response = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: this.getJsonHeaders(true),
         body: JSON.stringify(submission)
       });
 
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
-      }
-
-      const result = await response.json();
-      console.log('✅ Score submitted successfully:', result);
+      const result = await this.parseJson<ScoreSubmissionResponse>(response);
+      console.log('[LeaderboardAPI] Score submitted successfully:', result);
       return result;
-      
+
     } catch (error) {
-      console.error('❌ Score submission failed:', error);
+      console.error('[LeaderboardAPI] Score submission failed:', error);
       throw error;
     }
   }
@@ -116,29 +164,26 @@ export class LeaderboardAPI {
    * Fetch the global leaderboard
    */
   static async fetchLeaderboard(limit: number = 50, offset: number = 0): Promise<LeaderboardResponse> {
-    const apiBase = this.getApiBase();
-    const url = `${apiBase}/api/scores/leaderboard?limit=${limit}&offset=${offset}`;
-    
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset)
+    });
+    const url = this.buildUrl(`/api/scores/leaderboard?${params.toString()}`);
+
     try {
-      console.log('🌐 Fetching leaderboard from API:', url);
-      
+      console.log('[LeaderboardAPI] Fetching leaderboard from API:', url);
+
       const response = await fetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        }
+        headers: this.getJsonHeaders()
       });
 
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
-      }
-
-      const result = await response.json();
-      console.log('✅ Leaderboard fetched successfully:', result.data.scores.length, 'entries');
+      const result = await this.parseJson<LeaderboardResponse>(response);
+      console.log('[LeaderboardAPI] Leaderboard fetched successfully:', result.data.scores.length, 'entries');
       return result;
-      
+
     } catch (error) {
-      console.error('❌ Leaderboard fetch failed:', error);
+      console.error('[LeaderboardAPI] Leaderboard fetch failed:', error);
       throw error;
     }
   }
@@ -147,29 +192,22 @@ export class LeaderboardAPI {
    * Fetch a specific player's scores
    */
   static async fetchPlayerScores(email: string): Promise<PlayerStatsResponse> {
-    const apiBase = this.getApiBase();
-    const url = `${apiBase}/api/scores/player/${encodeURIComponent(email)}`;
-    
+    const url = this.buildUrl(`/api/scores/player/${encodeURIComponent(email)}`);
+
     try {
-      console.log('🌐 Fetching player scores from API:', url);
-      
+      console.log('[LeaderboardAPI] Fetching player scores from API:', url);
+
       const response = await fetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        }
+        headers: this.getJsonHeaders()
       });
 
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
-      }
-
-      const result = await response.json();
-      console.log('✅ Player scores fetched successfully:', result);
+      const result = await this.parseJson<PlayerStatsResponse>(response);
+      console.log('[LeaderboardAPI] Player scores fetched successfully:', result);
       return result;
-      
+
     } catch (error) {
-      console.error('❌ Player scores fetch failed:', error);
+      console.error('[LeaderboardAPI] Player scores fetch failed:', error);
       throw error;
     }
   }

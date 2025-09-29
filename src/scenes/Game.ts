@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { getGameDimensions, getPlayerPosition, getInvaderFormation, getUIPositions } from '../orientation';
 import { GAME_MECHANICS, GameMechanics, WEAPON_DROP_SYSTEM, WEAPON_SYSTEM, WeaponDefinition } from '../gameMechanics';
+import { themeManager } from '../themes/ThemeManager';
+import { getAudioManager } from '../audio/AudioManager';
+import { PlayerDataManager } from './PlayerData';
 
 export class GameScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
@@ -12,7 +15,11 @@ export class GameScene extends Phaser.Scene {
   private explosions!: Phaser.GameObjects.Group;
   private ufos!: Phaser.Physics.Arcade.Group;
   private ufoBombs!: Phaser.Physics.Arcade.Group;
+  private ufoLasers!: Phaser.Physics.Arcade.Group;
   private shockwaves!: Phaser.GameObjects.Group;
+
+  // Flying characters (weapon drop carriers)
+  private flyingCharacters!: Phaser.Physics.Arcade.Group;
   
   // Weapon drop system
   private weaponDrops!: Phaser.Physics.Arcade.Group;
@@ -24,10 +31,6 @@ export class GameScene extends Phaser.Scene {
   private keys!: Phaser.Types.Input.Keyboard.CursorKeys;
   private fireKey!: Phaser.Input.Keyboard.Key;
   private pauseKey!: Phaser.Input.Keyboard.Key;
-  private ufoKey!: Phaser.Input.Keyboard.Key; // Debug UFO spawn
-  private cutsceneKey!: Phaser.Input.Keyboard.Key; // Debug cutscene
-  private reduceAliensKey!: Phaser.Input.Keyboard.Key; // Debug reduce aliens
-  private weaponDropKey!: Phaser.Input.Keyboard.Key; // Debug weapon drop
   private secondaryFireKey!: Phaser.Input.Keyboard.Key; // X for secondary weapons
   // Shield abilities now use weapon slot system
   
@@ -48,6 +51,9 @@ export class GameScene extends Phaser.Scene {
   
   // UFO timing
   private lastUFOSpawn = 0;
+
+  // Flying character timing
+  private lastFlyingCharacterSpawn = 0;
   
   // Wave management
   private waveTransitionInProgress = false;
@@ -85,7 +91,8 @@ export class GameScene extends Phaser.Scene {
   
   // Shield progress bar under player
   private shieldProgressBar?: Phaser.GameObjects.Graphics;
-  
+  private backgroundOverlay?: Phaser.GameObjects.Graphics; // For background fade transitions
+
   // Legacy support
   private get activePowerUp(): string | null {
     return this.primaryWeapon || this.secondaryWeapon;
@@ -116,12 +123,194 @@ export class GameScene extends Phaser.Scene {
     super({ key: 'Game' });
   }
 
+  shutdown() {
+    // Clean up when scene shuts down
+    console.log('Game scene shutting down - cleaning up');
+
+    // Remove all keyboard bindings to prevent interference with other scenes
+    if (this.input.keyboard) {
+      // Disable the entire keyboard manager to stop capturing DOM events
+      this.input.keyboard.enabled = false;
+
+      // Remove all key objects created with addKey() and createCursorKeys()
+      this.input.keyboard.removeAllKeys(true);
+
+      // Remove all keyboard event listeners
+      this.input.keyboard.removeAllListeners();
+
+
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.P);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.X); // X for secondary weapons
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.RIGHT);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.UP);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.DOWN);
+      
+      // Explicitly destroy key objects if they exist
+      if (this.keys) {
+        this.keys.left?.destroy();
+        this.keys.right?.destroy();
+        this.keys.up?.destroy();
+        this.keys.down?.destroy();
+      }
+      if (this.fireKey) {
+        this.fireKey.destroy();
+      }
+      if (this.pauseKey) {
+        this.pauseKey.destroy();
+      }
+      if (this.secondaryFireKey) {
+        this.secondaryFireKey.destroy();
+      }
+    }
+
+    // Clear all timers
+    this.time.removeAllEvents();
+
+    // Clear all groups
+    if (this.invaders && this.invaders.children) {
+      this.invaders.clear(true, true);
+    }
+    if (this.bullets && this.bullets.children) {
+      this.bullets.clear(true, true);
+    }
+    if (this.alienBullets && this.alienBullets.children) {
+      this.alienBullets.clear(true, true);
+    }
+    if (this.weaponDrops && this.weaponDrops.children) {
+      this.weaponDrops.clear(true, true);
+    }
+    if (this.ufos && this.ufos.children) {
+      this.ufos.clear(true, true);
+    }
+    if (this.barriers && this.barriers.children) {
+      this.barriers.clear(true, true);
+    }
+    if (this.supplyPlanes && this.supplyPlanes.children) {
+      this.supplyPlanes.clear(true, true);
+    }
+    if (this.parachutes && this.parachutes.children) {
+      this.parachutes.clear(true, true);
+    }
+    if (this.meteors && this.meteors.children) {
+      this.meteors.clear(true, true);
+    }
+    if (this.flyingCharacters && this.flyingCharacters.children) {
+      this.flyingCharacters.clear(true, true);
+    }
+  }
+
+  destroy() {
+    // Clean up when scene is destroyed
+    console.log('Game scene destroying - cleaning up keyboard bindings');
+
+    // Remove all keyboard bindings to prevent interference with other scenes
+    if (this.input.keyboard) {
+      // Disable the entire keyboard manager to stop capturing DOM events
+      this.input.keyboard.enabled = false;
+
+      // Remove all key objects created with addKey() and createCursorKeys()
+      this.input.keyboard.removeAllKeys(true);
+
+      // Remove all keyboard event listeners
+      this.input.keyboard.removeAllListeners();
+
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.P);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.X); // X for secondary weapons
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.RIGHT);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.UP);
+      this.input.keyboard!.removeKey(Phaser.Input.Keyboard.KeyCodes.DOWN);
+
+      // Explicitly destroy key objects if they exist
+      if (this.keys) {
+        this.keys.left?.destroy();
+        this.keys.right?.destroy();
+        this.keys.up?.destroy();
+        this.keys.down?.destroy();
+      }
+      if (this.fireKey) {
+        this.fireKey.destroy();
+      }
+      if (this.pauseKey) {
+        this.pauseKey.destroy();
+      }
+      if (this.secondaryFireKey) {
+        this.secondaryFireKey.destroy();
+      }
+    }
+  }
+
   create() {
+    // Add themed background if available
+    this.addThemedBackground();
+
+    // Clean up existing game objects when restarting (if they exist and are valid)
+    try {
+      if (this.invaders && this.invaders.children) {
+        this.invaders.clear(true, true); // Remove all invaders and destroy them
+      }
+      if (this.bullets && this.bullets.children) {
+        this.bullets.clear(true, true); // Clear all bullets
+      }
+      if (this.alienBullets && this.alienBullets.children) {
+        this.alienBullets.clear(true, true); // Clear all alien bullets
+      }
+      if (this.weaponDrops && this.weaponDrops.children) {
+        this.weaponDrops.clear(true, true); // Clear all weapon drops
+      }
+      if (this.ufos && this.ufos.children) {
+        this.ufos.clear(true, true); // Clear all UFOs
+      }
+      if (this.barriers && this.barriers.children) {
+        this.barriers.clear(true, true); // Clear all barriers
+      }
+      if (this.supplyPlanes && this.supplyPlanes.children) {
+        this.supplyPlanes.clear(true, true); // Clear supply planes
+      }
+      if (this.parachutes && this.parachutes.children) {
+        this.parachutes.clear(true, true); // Clear parachutes
+      }
+      if (this.meteors && this.meteors.children) {
+        this.meteors.clear(true, true); // Clear meteors
+      }
+      if (this.flyingCharacters && this.flyingCharacters.children) {
+        this.flyingCharacters.clear(true, true); // Clear flying characters
+      }
+    } catch (error) {
+      console.warn('Error during game object cleanup:', error);
+      // Continue with game creation even if cleanup fails
+    }
+
     // Reset persistent state
     this.score = 0;
     this.lives = GAME_MECHANICS.player.startingLives;
     this.wave = 1;
-    
+
+    // Reset game flow state flags
+    this.waveTransitionInProgress = false;
+    this.cutsceneActive = false;
+    this.gameStarted = false;
+    this.timeFreezeActive = false;
+
+    // Reset spawn timers and input state
+    this.lastUFOSpawn = 0;
+    this.lastFlyingCharacterSpawn = 0;
+    this.lastFireTime = 0;
+    this.mouseX = 0;
+    this.isMouseDown = false;
+
+    // Reset theme to classic for fresh start
+    themeManager.setTheme('classic');
+
+    console.log(`Game create() - Reset to Wave ${this.wave}, Lives ${this.lives}, Score ${this.score}`);
+
+    // Clear any existing player data for fresh lead generation each game
+    PlayerDataManager.clearPlayerData();
+    console.log('Player data cleared for fresh game start');
+
     // Reset weapon slots
     this.primaryWeapon = null;
     this.secondaryWeapon = null;
@@ -160,84 +349,90 @@ export class GameScene extends Phaser.Scene {
       this.shieldProgressBar.destroy();
       this.shieldProgressBar = undefined;
     }
+    if (this.backgroundOverlay) {
+      this.backgroundOverlay.destroy();
+      this.backgroundOverlay = undefined;
+    }
+
+    // Clear all timers that might spawn objects from previous game
+    this.time.removeAllEvents();
 
     // Dev weapon UI
     if (this.devWeaponUI) this.devWeaponUI.destroy();
     this.devWeaponUI = this.add.text(16, 130, '', { fontSize: '16px', color: '#00bfff', fontFamily: 'monospace' }).setDepth(1000);
-  // Dev hotkeys
-  this.input.keyboard!.on('keydown-ONE', () => {
-    const weapon = this.devPrimaryWeapons[this.devPrimaryIndex];
-    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
-    if (weaponDef) {
-      this.activatePrimaryWeapon(weapon, weaponDef);
-    }
-  });
-  this.input.keyboard!.on('keydown-TWO', () => {
-    const weapon = this.devSecondaryWeapons[this.devSecondaryIndex];
-    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
-    if (weaponDef) {
-      // Just equip the weapon without triggering - for color preview
-      this.secondaryWeapon = weapon;
+    if (import.meta.env.DEV) {
+      // Dev hotkeys
+      this.input.keyboard!.on('keydown-ONE', () => {
+        const weapon = this.devPrimaryWeapons[this.devPrimaryIndex];
+        const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+        if (weaponDef) {
+          this.activatePrimaryWeapon(weapon, weaponDef);
+        }
+      });
+      this.input.keyboard!.on('keydown-TWO', () => {
+        const weapon = this.devSecondaryWeapons[this.devSecondaryIndex];
+        const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+        if (weaponDef) {
+          // Just equip the weapon without triggering - for color preview
+          this.secondaryWeapon = weapon;
 
-      // Set charges based on weapon (for UI display)
-      if (weapon === 'lightningChain') {
-        this.lightningChainCharges = weaponDef.charges || 3;
-      } else if (weapon === 'nuke') {
-        this.nukeCharges = weaponDef.charges || 2;
-      } else if (weapon === 'teleportStrike') {
-        this.teleportStrikeCharges = weaponDef.charges || 4;
-      } else if (weapon === 'timeFreeze') {
-        this.timeFreezeCharges = weaponDef.charges || 1;
-      } else if (weapon === 'barrierRegen') {
-        this.barrierRegenCharges = weaponDef.charges || 1;
-      }
+          // Set charges based on weapon (for UI display)
+          if (weapon === 'lightningChain') {
+            this.lightningChainCharges = weaponDef.charges || 3;
+          } else if (weapon === 'nuke') {
+            this.nukeCharges = weaponDef.charges || 2;
+          } else if (weapon === 'teleportStrike') {
+            this.teleportStrikeCharges = weaponDef.charges || 4;
+          } else if (weapon === 'timeFreeze') {
+            this.timeFreezeCharges = weaponDef.charges || 1;
+          } else if (weapon === 'barrierRegen') {
+            this.barrierRegenCharges = weaponDef.charges || 1;
+          }
 
-      console.log(`🔧 DEBUG: Equipped ${weaponDef.name} for color preview (use X to trigger)`);
+          console.log(`🔧 DEBUG: Equipped ${weaponDef.name} for color preview (use X to trigger)`);
+        }
+      });
+      this.input.keyboard!.on('keydown-THREE', () => {
+        const weapon = this.devShieldWeapons[this.devShieldIndex];
+        const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
+        if (weaponDef) {
+          this.activateShieldWeapon(weapon, weaponDef);
+        }
+      });
+    // Key 4 handler removed - utility weapons moved to secondary slot (key 2)
+      this.input.keyboard!.on('keydown-Q', () => {
+        this.devPrimaryIndex = (this.devPrimaryIndex - 1 + this.devPrimaryWeapons.length) % this.devPrimaryWeapons.length;
+        this.updateDevWeaponUI();
+      });
+      this.input.keyboard!.on('keydown-E', () => {
+        this.devPrimaryIndex = (this.devPrimaryIndex + 1) % this.devPrimaryWeapons.length;
+        this.updateDevWeaponUI();
+      });
+      this.input.keyboard!.on('keydown-Z', () => {
+        this.devSecondaryIndex = (this.devSecondaryIndex - 1 + this.devSecondaryWeapons.length) % this.devSecondaryWeapons.length;
+        this.updateDevWeaponUI();
+      });
+      
+      // Shield weapon cycling (A/D keys)
+      this.input.keyboard!.on('keydown-A', () => {
+        this.devShieldIndex = (this.devShieldIndex - 1 + this.devShieldWeapons.length) % this.devShieldWeapons.length;
+        this.updateDevWeaponUI();
+      });
+      this.input.keyboard!.on('keydown-D', () => {
+        this.devShieldIndex = (this.devShieldIndex + 1) % this.devShieldWeapons.length;
+        this.updateDevWeaponUI();
+      });
+      
+      // Utility weapon cycling removed - weapons moved to secondary slot
+      this.updateDevWeaponUI();
     }
-  });
-  this.input.keyboard!.on('keydown-THREE', () => {
-    const weapon = this.devShieldWeapons[this.devShieldIndex];
-    const weaponDef = WEAPON_SYSTEM.getWeaponById(weapon);
-    if (weaponDef) {
-      this.activateShieldWeapon(weapon, weaponDef);
-    }
-  });
-  // Key 4 handler removed - utility weapons moved to secondary slot (key 2)
-    this.input.keyboard!.on('keydown-Q', () => {
-      this.devPrimaryIndex = (this.devPrimaryIndex - 1 + this.devPrimaryWeapons.length) % this.devPrimaryWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    this.input.keyboard!.on('keydown-E', () => {
-      this.devPrimaryIndex = (this.devPrimaryIndex + 1) % this.devPrimaryWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    this.input.keyboard!.on('keydown-Z', () => {
-      this.devSecondaryIndex = (this.devSecondaryIndex - 1 + this.devSecondaryWeapons.length) % this.devSecondaryWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    this.input.keyboard!.on('keydown-C', () => {
-      this.devSecondaryIndex = (this.devSecondaryIndex + 1) % this.devSecondaryWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    
-    // Shield weapon cycling (A/D keys)
-    this.input.keyboard!.on('keydown-A', () => {
-      this.devShieldIndex = (this.devShieldIndex - 1 + this.devShieldWeapons.length) % this.devShieldWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    this.input.keyboard!.on('keydown-D', () => {
-      this.devShieldIndex = (this.devShieldIndex + 1) % this.devShieldWeapons.length;
-      this.updateDevWeaponUI();
-    });
-    
-    // Utility weapon cycling removed - weapons moved to secondary slot
-    this.updateDevWeaponUI();
 
     const dimensions = getGameDimensions();
     const playerPos = getPlayerPosition(dimensions);
 
-    // Create player
-    this.player = this.physics.add.sprite(playerPos.x, playerPos.y, 'player');
+    // Create player using themed asset
+    const playerKey = themeManager.getCurrentAssetKey('player');
+    this.player = this.physics.add.sprite(playerPos.x, playerPos.y, playerKey);
     this.player.setCollideWorldBounds(true);
 
     // Create groups
@@ -248,8 +443,10 @@ export class GameScene extends Phaser.Scene {
     this.explosions = this.add.group();
     this.ufos = this.physics.add.group();
     this.ufoBombs = this.physics.add.group();
+    this.ufoLasers = this.physics.add.group();
     this.shockwaves = this.add.group();
-    
+    this.flyingCharacters = this.physics.add.group();
+
     // Weapon drop groups
     this.weaponDrops = this.physics.add.group();
     this.supplyPlanes = this.physics.add.group();
@@ -260,15 +457,16 @@ export class GameScene extends Phaser.Scene {
     // Create barriers (invaders will be created by the Wave 1 cutscene)
     this.createBarriers();
 
-    // Setup input
+    // Setup input - ensure keyboard is enabled
+    if (this.input.keyboard) {
+      this.input.keyboard.enabled = true;
+      this.input.keyboard.disableGlobalCapture();
+    }
     this.keys = this.input.keyboard!.createCursorKeys();
     this.fireKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     this.pauseKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.P);
-    this.ufoKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.U); // U for UFO
-    this.cutsceneKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.C); // C for Cutscene
-    this.reduceAliensKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R); // R for Reduce aliens
-    this.weaponDropKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W); // W for Weapon drop
     this.secondaryFireKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.X); // X for secondary weapons
+
     // Shield abilities now use weapon slot system (dev keys A/D + 3)
 
     // Setup mouse controls (only if enabled)
@@ -297,7 +495,12 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.bullets, this.ufos, this.hitUFO as any, undefined, this);
     this.physics.add.overlap(this.ufoBombs, this.player, this.playerHitByBomb as any, undefined, this);
     this.physics.add.overlap(this.ufoBombs, this.barriers, this.bombHitBarrier as any, undefined, this);
-    
+    this.physics.add.overlap(this.ufoLasers, this.player, this.playerHitByLaser as any, undefined, this);
+    this.physics.add.overlap(this.ufoLasers, this.barriers, this.laserHitBarrier as any, undefined, this);
+
+    // Flying character collisions
+    this.physics.add.overlap(this.bullets, this.flyingCharacters, this.hitFlyingCharacter as any, undefined, this);
+
     // Weapon drop collisions
     this.physics.add.overlap(this.player, this.weaponDrops, this.collectWeaponDrop as any, undefined, this);
 
@@ -307,9 +510,9 @@ export class GameScene extends Phaser.Scene {
     // Create weapon UI
     this.createWeaponUI();
 
-    // Show Wave 1 cutscene after a brief delay (don't increment wave counter)
+    // Wave 1 starts with classic theme, i360 cutscene happens after completion
     this.time.delayedCall(500, () => {
-      this.showWaveCutscene(true); // Pass true to indicate this is the initial wave
+      this.showWaveCutscene(true);
     });
 
     console.log('Game scene loaded');
@@ -333,63 +536,128 @@ export class GameScene extends Phaser.Scene {
           y += row * 45; // Purple
         }
         
-        // Classic Space Invaders formation - different sprites per row
-        let invaderType = 'invader_green_1';  // Default
-        let animKey = 'invader_green_anim';
-        let points = 10;
-        
-        if (row === 0) {
-          invaderType = 'invader_green_1';  // Top row - green
-          animKey = 'invader_green_anim';
+        // Theme-aware sprite selection using new generic asset lookup
+        let invaderType: string;
+        let animKey: string;
+        let points: number;
+
+        if (row <= 1) {
+          // Top 2 rows - Type 2 aliens (highest value)
+          invaderType = themeManager.getCurrentAssetKey('alien2_frame01');
+          animKey = themeManager.getCurrentAssetKey('alien2_anim');
+          // Fallback to classic green if themed asset doesn't exist
+          if (!this.textures.exists(invaderType)) {
+            invaderType = 'invader_green_1';
+            animKey = 'invader_green_anim';
+          }
           points = GAME_MECHANICS.wave.pointValues.green;
-        } else if (row <= 2) {
-          invaderType = 'invader_blue_1';   // Middle rows - blue
-          animKey = 'invader_blue_anim';
+        } else if (row <= 4) {
+          // Middle 3 rows - Type 3 aliens (medium value)
+          invaderType = themeManager.getCurrentAssetKey('alien3_frame01');
+          animKey = themeManager.getCurrentAssetKey('alien3_anim');
+          // Fallback to classic blue if themed asset doesn't exist
+          if (!this.textures.exists(invaderType)) {
+            invaderType = 'invader_blue_1';
+            animKey = 'invader_blue_anim';
+          }
           points = GAME_MECHANICS.wave.pointValues.blue;
         } else {
-          invaderType = 'invader_purple_1'; // Bottom rows - purple
-          animKey = 'invader_purple_anim';
+          // Bottom 4+ rows - Type 1 aliens (lowest value)
+          invaderType = themeManager.getCurrentAssetKey('alien1_frame01');
+          animKey = themeManager.getCurrentAssetKey('alien1_anim');
+          // Fallback to classic purple if themed asset doesn't exist
+          if (!this.textures.exists(invaderType)) {
+            invaderType = 'invader_purple_1';
+            animKey = 'invader_purple_anim';
+          }
           points = GAME_MECHANICS.wave.pointValues.purple;
         }
-        
+
         const invader = this.physics.add.sprite(x, y, invaderType);
-        // Start animation
-        invader.play(animKey);
+        // Start animation if it exists
+        console.log(`👾 Created alien row ${row}: texture=${invaderType}, anim=${animKey}, animExists=${this.anims.exists(animKey)}`);
+        if (this.anims.exists(animKey)) {
+          invader.play(animKey);
+          console.log(`▶️ Started animation ${animKey} on alien`);
+        } else {
+          console.log(`❌ Animation ${animKey} doesn't exist`);
+        }
         
         // Initialize invader data properly
         invader.setData('direction', 1);
         invader.setData('canShoot', false); // Prevent immediate shooting
         invader.setData('points', points);
         invader.setData('type', invaderType);
+        invader.setData('isCircular', false); // Regular aliens move linearly
+
         this.invaders.add(invader);
       }
     }
   }
 
-  createBarriers() {
+  createBarriers(barrierWidth: number = 120, barrierHeight: number = 80, yoffset: number = 180) {
     const dimensions = getGameDimensions();
     const barrierCount = 4;
-    const barrierWidth = 80;
-    // const barrierHeight = 60; // Unused for now
+    //const barrierWidth = 120; // Updated to match new barrier asset size
+    //const barrierHeight = 80;
     const spacing = (dimensions.width - (barrierCount * barrierWidth)) / (barrierCount + 1);
-    const barrierY = dimensions.height - 200;
+    const barrierY = dimensions.height - yoffset;
+
+    const currentTheme = themeManager.getCurrentTheme();
 
     for (let i = 0; i < barrierCount; i++) {
       const barrierX = spacing + (i * (barrierWidth + spacing));
-      
-      // Create barrier blocks in a classic arch shape
-      for (let row = 0; row < 8; row++) {
-        for (let col = 0; col < 10; col++) {
-          // Skip blocks to create arch shape
-          if (row >= 5 && col >= 3 && col <= 6) continue; // Bottom arch opening
-          if (row >= 6 && col >= 2 && col <= 7) continue; // Wider opening
-          
-          const blockX = barrierX + (col * 8);
-          const blockY = barrierY + (row * 8);
-          
-          const block = this.physics.add.sprite(blockX, blockY, 'barrier_block');
-          block.body.setImmovable(true);
-          this.barriers.add(block);
+
+      // Try to use themed barrier assets first with theme-aware lookup
+      const baseBarrierKey = `barrier${i + 1}_intact`;
+      const barrierKey = themeManager.getCurrentAssetKey(baseBarrierKey);
+
+      if (currentTheme.name !== 'classic') {
+        // For themed modes, always create a single large barrier sprite
+        let textureToUse = barrierKey;
+
+        if (!this.textures.exists(barrierKey)) {
+          // If the specific barrier doesn't exist, try to use any available barrier
+          textureToUse = 'barrier_block'; // Will be overridden below if we find a themed one
+
+          // Check if any other themed barrier textures exist we can reuse
+          for (let j = 1; j <= 4; j++) {
+            const altBarrierBase = `barrier${j}_intact`;
+            const altBarrier = themeManager.getCurrentAssetKey(altBarrierBase);
+            if (this.textures.exists(altBarrier)) {
+              textureToUse = altBarrier;
+              break;
+            }
+          }
+        }
+
+        const barrier = this.physics.add.sprite(barrierX + barrierWidth/2, barrierY + barrierHeight/2, textureToUse);
+        barrier.body.setImmovable(true);
+        barrier.setData('health', 1000); // Full health (10 hits x 100 damage each)
+        barrier.setData('barrierIndex', i);
+        this.barriers.add(barrier);
+
+        if (this.textures.exists(barrierKey)) {
+          console.log(`Created themed barrier ${i + 1}: ${barrierKey}`);
+        } else {
+          console.log(`Created barrier ${i + 1} using fallback texture: ${textureToUse}`);
+        }
+      } else {
+        // Classic theme: use small block barriers
+        console.log(`Creating classic block barrier ${i + 1}`);
+        for (let row = 0; row < 8; row++) {
+          for (let col = 0; col < 10; col++) {
+            // Skip blocks to create arch shape
+            if (row >= 5 && col >= 3 && col <= 6) continue; // Bottom arch opening
+            if (row >= 6 && col >= 2 && col <= 7) continue; // Wider opening
+
+            const blockX = barrierX + (col * 8);
+            const blockY = barrierY + (row * 8);
+
+            const block = this.physics.add.sprite(blockX, blockY, 'barrier_block');
+            block.body.setImmovable(true);
+            this.barriers.add(block);
+          }
         }
       }
     }
@@ -420,21 +688,23 @@ export class GameScene extends Phaser.Scene {
     // Create power bar
     this.createPowerBar(dimensions);
 
-    // Debug controls hint (only show in dev)
-    if (import.meta.env.DEV) {
-      this.add.text(dimensions.width - 16, dimensions.height - 16, 'U=UFO, C=Cutscene, R=Reduce, W=Weapon', {
-        fontSize: '12px',
+
+      this.add.text(dimensions.width / 2, dimensions.height - 16, 'Right Arrow = Right, Left Arrow = Left, Space = Primary Weapon, X = Secondary Weapon', {
+        fontSize: '14px',
         color: '#666666',
         fontFamily: 'monospace'
-      }).setOrigin(1, 1);
-    }
+      }).setOrigin(0.5);
+  
+    
   }
 
   createPowerBar(dimensions: { width: number; height: number }) {
     const barWidth = 200;
     const barHeight = 12;
     const barX = 16;
-    const barY = dimensions.height - 40; // Bottom left, above player area
+    const isPortrait = dimensions.width < dimensions.height;
+    // Position based on orientation - above weapon bars in portrait mode
+    const barY = isPortrait ? dimensions.height - 360 : dimensions.height - 40;
     
     // Background
     this.powerBarBg = this.add.graphics();
@@ -460,7 +730,8 @@ export class GameScene extends Phaser.Scene {
     const barWidth = 200;
     const barHeight = 12;
     const barX = 16;
-    const barY = this.cameras.main.height - 40; // Match the position from createPowerBar
+    const dimensions = getGameDimensions();
+    const barY = dimensions.isPortrait ? dimensions.height - 360 : dimensions.height - 40; // Match createPowerBar
     
     const fillWidth = (this.currentPower / this.maxPower) * barWidth;
     
@@ -477,24 +748,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   update() {
-    // Player movement (keyboard OR mouse)
-    let moving = false;
-    
-    // Keyboard controls
-    if (this.keys.left?.isDown) {
-      this.player.setVelocityX(-CONFIG.PLAYER_SPEED);
-      moving = true;
-    } else if (this.keys.right?.isDown) {
-      this.player.setVelocityX(CONFIG.PLAYER_SPEED);
-      moving = true;
-    }
-    
-    // Mouse controls (override keyboard if mouse is active and enabled)
-    if (CONFIG.MOUSE_CONTROLS && this.mouseX > 0) {
+    // Only allow player movement if game is started and player exists (prevents movement during game over and cutscenes)
+    if (this.gameStarted && this.player && this.player.body) {
+      // Player movement (keyboard OR mouse)
+      let moving = false;
+
+      // Keyboard controls
+      if (this.keys.left?.isDown) {
+        this.player.setVelocityX(-CONFIG.PLAYER_SPEED);
+        moving = true;
+      } else if (this.keys.right?.isDown) {
+        this.player.setVelocityX(CONFIG.PLAYER_SPEED);
+        moving = true;
+      }
+
+      // Mouse controls (override keyboard if mouse is active and enabled)
+      if (CONFIG.MOUSE_CONTROLS && this.mouseX > 0) {
       const targetX = this.mouseX;
       const currentX = this.player.x;
       const diff = targetX - currentX;
-      
+
       if (Math.abs(diff) > 5) { // Dead zone to prevent jittering
         if (diff > 0) {
           this.player.setVelocityX(CONFIG.PLAYER_SPEED);
@@ -504,14 +777,15 @@ export class GameScene extends Phaser.Scene {
         moving = true;
       }
     }
-    
-    // Stop if not moving
-    if (!moving) {
-      this.player.setVelocityX(0);
-    }
 
-  // Firing (keyboard OR mouse if enabled) - but not during cutscenes
-  if (!this.cutsceneActive && (Phaser.Input.Keyboard.JustDown(this.fireKey) || (CONFIG.MOUSE_CONTROLS && this.isMouseDown))) {
+      // Stop if not moving
+      if (!moving) {
+        this.player.setVelocityX(0);
+      }
+    } // End gameStarted and player exists check
+
+    // Firing (keyboard OR mouse if enabled) - now allowed during cutscenes
+  if (Phaser.Input.Keyboard.JustDown(this.fireKey) || (CONFIG.MOUSE_CONTROLS && this.isMouseDown)) {
     if (this.activePowerUp === 'fullAuto') {
       // Full auto: handled by holding fire, see below
     } else if (this.activePowerUp === 'burst') {
@@ -523,8 +797,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
   }
-  // Full auto: continuous fire while held
-  if (this.activePowerUp === 'fullAuto' && !this.cutsceneActive) {
+  // Full auto: continuous fire while held - now allowed during cutscenes
+  if (this.activePowerUp === 'fullAuto') {
     if ((this.fireKey.isDown || (CONFIG.MOUSE_CONTROLS && this.isMouseDown))) {
       const now = this.time.now;
       if (!this.lastFireTime || now - this.lastFireTime > 100) { // 100ms = 10 shots/sec
@@ -538,12 +812,18 @@ export class GameScene extends Phaser.Scene {
     // Move invaders (simple back and forth)
     this.moveInvaders();
 
+    // Move flying characters (circular patterns)
+    this.moveFlyingCharacters();
+
     // Alien shooting logic
     this.handleAlienShooting();
 
     // UFO spawning and management
     this.handleUFOs();
-    
+
+    // Flying character spawning and management
+    this.handleFlyingCharacters();
+
     // Weapon drop system
     this.handleWeaponDrops();
     
@@ -594,6 +874,14 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // Clean up UFO lasers that go off screen
+    this.ufoLasers.children.entries.forEach((laser) => {
+      const l = laser as Phaser.Physics.Arcade.Sprite;
+      if (l.y > this.cameras.main.height) {
+        l.destroy();
+      }
+    });
+
     // Clean up UFOs that go off screen
     this.ufos.children.entries.forEach((ufo) => {
       const u = ufo as Phaser.Physics.Arcade.Sprite;
@@ -615,41 +903,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Debug UFO spawn
-    if (Phaser.Input.Keyboard.JustDown(this.ufoKey)) {
-      console.log('UFO spawn key pressed!');
-      // Add visual feedback too
-      this.add.text(400, 300, 'UFO SPAWNED!', {
-        fontSize: '24px',
-        color: '#ff0000',
-        fontFamily: 'monospace'
-      }).setOrigin(0.5).setDepth(1000);
-      
-      this.spawnUFO();
-    }
 
-    // Debug cutscene trigger
-    if (Phaser.Input.Keyboard.JustDown(this.cutsceneKey)) {
-      console.log('Cutscene key pressed!');
-      this.showWaveCutscene();
-    }
 
-    // Debug weapon drop
-    if (Phaser.Input.Keyboard.JustDown(this.weaponDropKey)) {
-      console.log('Weapon drop key pressed!');
-      console.log('Player position:', this.player.x, this.player.y);
-      this.triggerWeaponDrop(this.player.x, this.player.y - 100);
-    }
 
-    // Debug reduce aliens to one (to test natural cutscene)
-    if (Phaser.Input.Keyboard.JustDown(this.reduceAliensKey)) {
-      console.log('Reducing aliens to one for cutscene testing...');
-      const alienArray = this.invaders.children.entries as Phaser.Physics.Arcade.Sprite[];
-      // Keep only the first alien, destroy the rest
-      for (let i = 1; i < alienArray.length; i++) {
-        alienArray[i].destroy();
-      }
-    }
 
     // Pause
     if (Phaser.Input.Keyboard.JustDown(this.pauseKey)) {
@@ -657,9 +913,16 @@ export class GameScene extends Phaser.Scene {
       // Could add pause menu here
     }
 
+
   // Secondary weapons (X)
   if (Phaser.Input.Keyboard.JustDown(this.secondaryFireKey)) {
     if (this.secondaryWeapon === 'lightningChain' && this.lightningChainCharges > 0) {
+      // Play secondary weapon sound
+      try {
+        getAudioManager().playerShootSecondary();
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
       this.triggerLightningChain();
       this.lightningChainCharges--;
       if (this.lightningChainCharges <= 0) {
@@ -668,6 +931,12 @@ export class GameScene extends Phaser.Scene {
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
     } else if (this.secondaryWeapon === 'nuke' && this.nukeCharges > 0) {
+      // Play secondary weapon sound
+      try {
+        getAudioManager().playerShootSecondary();
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
       this.triggerNuke();
       this.nukeCharges--;
       if (this.nukeCharges <= 0) {
@@ -676,6 +945,12 @@ export class GameScene extends Phaser.Scene {
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
     } else if (this.secondaryWeapon === 'teleportStrike' && this.teleportStrikeCharges > 0) {
+      // Play secondary weapon sound
+      try {
+        getAudioManager().playerShootSecondary();
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
       this.triggerTeleportStrike();
       this.teleportStrikeCharges--;
       if (this.teleportStrikeCharges <= 0) {
@@ -684,6 +959,12 @@ export class GameScene extends Phaser.Scene {
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
     } else if (this.secondaryWeapon === 'timeFreeze' && this.timeFreezeCharges > 0) {
+      // Play secondary weapon sound
+      try {
+        getAudioManager().playerShootSecondary();
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
       this.activateTimeFreezePowerUp();
       this.timeFreezeCharges--;
       if (this.timeFreezeCharges <= 0) {
@@ -692,6 +973,12 @@ export class GameScene extends Phaser.Scene {
         if (this.powerUpUI) this.powerUpUI.setText('');
       }
     } else if (this.secondaryWeapon === 'barrierRegen' && this.barrierRegenCharges > 0) {
+      // Play secondary weapon sound
+      try {
+        getAudioManager().playerShootSecondary();
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
       this.activateBarrierRegenPowerUp();
       this.barrierRegenCharges--;
       if (this.barrierRegenCharges <= 0) {
@@ -740,6 +1027,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   fireBullet() {
+    // Play shooting sound
+    try {
+      getAudioManager().playerShoot();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Show rotor animation flash
+    this.showRotorFlash();
+
     // Use primary weapon if available
     if (this.primaryWeapon === 'spread') {
       this.fireSpreadBullets();
@@ -758,9 +1055,30 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  showRotorFlash() {
+    // Get themed player_rotor asset key
+    const rotorKey = themeManager.getCurrentAssetKey('player_rotor');
+
+    // Only show rotor animation if the asset exists
+    if (this.textures.exists(rotorKey)) {
+      // Store original texture
+      const originalTexture = this.player.texture.key;
+
+      // Switch to rotor texture briefly
+      this.player.setTexture(rotorKey);
+
+      // Switch back to normal player texture after 100ms
+      this.time.delayedCall(100, () => {
+        if (this.player && this.player.active) {
+          this.player.setTexture(originalTexture);
+        }
+      });
+    }
+  }
+
   fireSpreadBullets() {
-    // Fire 3 bullets in a spread pattern
-    const angles = [-0.3, 0, 0.3]; // Radians for spread
+    // Fire 3 bullets in a spread pattern - narrower angles for portrait mode
+    const angles = [-0.15, 0, 0.15]; // Reduced from 0.3 to 0.15 radians for tighter spread
     angles.forEach(angle => {
       const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
       bullet.setTint(0xff8800); // Orange tint for spread bullets
@@ -828,10 +1146,11 @@ export class GameScene extends Phaser.Scene {
     
     this.invaders.children.entries.forEach((invader) => {
       const inv = invader as Phaser.Physics.Arcade.Sprite;
-      
+
+      // All regular aliens use linear movement
       const direction = inv.getData('direction') || 1;
       inv.x += alienSpeed * direction;
-      
+
       if (inv.x > dimensions.width - 50 || inv.x < 50) {
         inv.setData('direction', -direction);
         inv.y += GAME_MECHANICS.aliens.dropDistance;
@@ -839,10 +1158,93 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  getAllEnemies(): Phaser.Physics.Arcade.Sprite[] {
+    // Generic function to get all enemy types for weapons
+    const allEnemies: Phaser.Physics.Arcade.Sprite[] = [];
+
+    // Add regular aliens
+    this.invaders.children.entries.forEach(alien => {
+      allEnemies.push(alien as Phaser.Physics.Arcade.Sprite);
+    });
+
+    // Add UFOs
+    this.ufos.children.entries.forEach(ufo => {
+      allEnemies.push(ufo as Phaser.Physics.Arcade.Sprite);
+    });
+
+    // Add flying characters
+    this.flyingCharacters.children.entries.forEach(char => {
+      allEnemies.push(char as Phaser.Physics.Arcade.Sprite);
+    });
+
+    return allEnemies;
+  }
+
+  getEnemyPoints(enemy: Phaser.Physics.Arcade.Sprite): number {
+    // Determine points based on enemy type
+    if (this.ufos.children.entries.includes(enemy)) {
+      return 500; // UFO points
+    } else if (this.flyingCharacters.children.entries.includes(enemy)) {
+      return 100; // Flying character points
+    } else {
+      return enemy.getData('points') || 10; // Regular alien points
+    }
+  }
+
+  moveFlyingCharacters() {
+    // Don't move during time freeze
+    if (this.timeFreezeActive) return;
+
+    const dimensions = getGameDimensions();
+
+    this.flyingCharacters.children.entries.forEach((character) => {
+      const char = character as Phaser.Physics.Arcade.Sprite;
+
+      if (char.getData('isCircular')) {
+        // Circular movement for flying characters
+        const originalX = char.getData('originalX');
+        const originalY = char.getData('originalY');
+        const radius = char.getData('circleRadius');
+        const speed = char.getData('circleSpeed');
+        let phase = char.getData('circlePhase');
+
+        // Update phase for circular motion
+        phase += speed * 0.03; // Slightly faster than aliens for more dynamic movement
+        char.setData('circlePhase', phase);
+
+        // Calculate new position in a large elliptical pattern with horizontal drift
+        const driftSpeed = 30; // Pixels per second horizontal drift
+        const driftX = originalX + ((this.time.now - char.getData('spawnTime')) * driftSpeed * 0.001);
+
+        const newX = driftX + Math.cos(phase) * radius;
+        const newY = originalY + Math.sin(phase) * radius * 0.5; // Elliptical for interesting pattern
+
+        // Debug position every few seconds
+        if (Math.floor(this.time.now / 2000) !== Math.floor((this.time.now - 16) / 2000)) {
+          console.log(`🔄 Flying character position: (${newX.toFixed(0)}, ${newY.toFixed(0)}), drift: ${driftX.toFixed(0)}, phase: ${phase.toFixed(2)}`);
+        }
+
+        char.x = newX;
+        char.y = newY;
+
+        // Remove flying character only when it goes off screen (no time limit)
+        if (char.x < -100 || char.x > dimensions.width + 100 || char.y < -50) {
+          char.destroy();
+        }
+      }
+    });
+  }
+
   hitInvader(bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody, invader: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const bulletSprite = bullet as Phaser.Physics.Arcade.Sprite;
     const inv = invader as Phaser.Physics.Arcade.Sprite;
-    
+
+    // During cutscenes, bullets pass through enemies without causing damage
+    if (this.cutsceneActive) {
+      console.log('🎬 Cutscene active: bullet passes through enemy without damage');
+      return; // Don't destroy bullet or enemy during cutscenes
+    }
+
     // Debug: Check if this is a reflected bullet
     if (bulletSprite.getData('isReflectedBullet')) {
       console.log('🔄 REFLECTED BULLET HIT ALIEN! Position:', bulletSprite.x, bulletSprite.y);
@@ -850,9 +1252,9 @@ export class GameScene extends Phaser.Scene {
     
     // Check if this is a lightning bullet
     if (bulletSprite.getData('isLightningBullet')) {
-      // Trigger chain lightning from this alien
-      const allAliens = this.invaders.children.entries as Phaser.Physics.Arcade.Sprite[];
-      this.createLightningChain(inv, allAliens, 0, 4); // Max 4 jumps
+      // Trigger chain lightning from this enemy to all enemy types
+      const allEnemies = this.getAllEnemies();
+      this.createLightningChain(inv, allEnemies, 0, 4); // Max 4 jumps
       bulletSprite.destroy();
       return; // Lightning chain handles the destruction and scoring
     }
@@ -870,7 +1272,17 @@ export class GameScene extends Phaser.Scene {
     
     // Create explosion at invader position
     this.createExplosion(inv.x, inv.y);
-    
+
+    // Play alien destruction sound
+    try {
+      getAudioManager().alienDestroy();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Create context-specific particles based on alien type
+    this.createAlienParticles(inv);
+
     inv.destroy();
     
     this.score += points;
@@ -886,8 +1298,462 @@ export class GameScene extends Phaser.Scene {
   }
 
   hitBarrier(bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody, barrier: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
-    (bullet as Phaser.GameObjects.GameObject).destroy();
-    (barrier as Phaser.GameObjects.GameObject).destroy();
+    const bulletSprite = bullet as Phaser.Physics.Arcade.Sprite;
+    const barrierSprite = barrier as Phaser.Physics.Arcade.Sprite;
+
+    // Destroy the bullet
+    bulletSprite.destroy();
+
+    // Play barrier hit sound using explosion sounds
+    try {
+      getAudioManager().alienDestroy(); // This uses alternating explosion1/explosion2
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    const currentTheme = themeManager.getCurrentTheme();
+
+    // If it's a themed barrier with damage states
+    if (currentTheme.name !== 'classic' && barrierSprite.getData('barrierIndex') !== undefined) {
+      const barrierIndex = barrierSprite.getData('barrierIndex');
+      const currentHealth = barrierSprite.getData('health') || 1000;
+      const newHealth = currentHealth - 100; // 10 hits to destroy (1000 -> 900 -> 800 -> ... -> 100 -> 0)
+
+      if (newHealth <= 0) {
+        // Create massive destruction effects before destroying
+        this.createMassiveExplosion(barrierSprite.x, barrierSprite.y);
+
+        // Barrier completely destroyed
+        barrierSprite.destroy();
+        console.log(`Barrier ${barrierIndex + 1} destroyed!`);
+      } else {
+        // Update damage state
+        barrierSprite.setData('health', newHealth);
+
+        let damageState = 'intact';
+        if (newHealth <= 250) damageState = 'critical_damage';      // Last 2.5 hits
+        else if (newHealth <= 500) damageState = 'heavy_damage';    // Hits 5-7.5
+        else if (newHealth <= 750) damageState = 'light_damage';    // Hits 2.5-5
+
+        const newTexture = `barrier${barrierIndex + 1}_${damageState}`;
+
+        // Always create particles on every hit
+        this.createDamageParticles(barrierSprite.x, barrierSprite.y, newHealth);
+        const newTexturekey = themeManager.getCurrentAssetKey(newTexture);
+        if (this.textures.exists(newTexturekey)) {
+          // Use proper damage state texture
+          barrierSprite.setTexture(newTexturekey);
+          console.log(`Barrier ${barrierIndex + 1} damaged: ${damageState} (health: ${newHealth}) ${newTexturekey}`);
+        } else {
+          // Fallback: Apply visual damage effects to intact sprite
+          this.applyVisualDamage(barrierSprite, newHealth);
+          console.log(`Barrier ${barrierIndex + 1} damaged visually: ${damageState} (health: ${newHealth})`);
+        }
+
+        // Add wonky rotation for heavily damaged barriers
+        if (newHealth <= 500) {
+          this.createWonkyAnimation(barrierSprite, newHealth);
+        }
+      }
+    } else {
+      // Classic barrier blocks - just destroy immediately
+      barrierSprite.destroy();
+    }
+  }
+
+  applyVisualDamage(barrier: Phaser.Physics.Arcade.Sprite, health: number) {
+    // Apply visual damage effects to simulate destruction
+    const damagePercent = (1000 - health) / 1000; // 0 = no damage, 1 = nearly destroyed
+
+    // 1. Darken the sprite progressively
+    const tint = Phaser.Display.Color.GetColor(
+      255 - (damagePercent * 100), // Red channel
+      255 - (damagePercent * 100), // Green channel
+      255 - (damagePercent * 100)  // Blue channel
+    );
+    barrier.setTint(tint);
+
+    // 2. Slightly scale down to show "crumbling"
+    const scale = 1 - (damagePercent * 0.1); // Scale from 1.0 to 0.9
+    barrier.setScale(scale);
+
+    // 3. Add slight rotation to show instability
+    const rotation = (damagePercent - 0.5) * 0.1; // Small random rotation
+    barrier.setRotation(rotation);
+
+    // 4. Add transparency to show deterioration
+    const alpha = 1 - (damagePercent * 0.3); // Alpha from 1.0 to 0.7
+    barrier.setAlpha(alpha);
+
+    // Note: Particles are created in main damage logic, not here to avoid duplicates
+  }
+
+  createWonkyAnimation(barrier: Phaser.Physics.Arcade.Sprite, health: number) {
+    // Stop any existing tween on this barrier to avoid conflicts
+    this.tweens.killTweensOf(barrier);
+
+    const damageIntensity = (500 - health) / 500; // 0 = just damaged, 1 = nearly destroyed
+
+    // Calculate wobble intensity based on damage
+    const maxRotation = damageIntensity * 0.15; // Up to 0.15 radians (about 8.5 degrees)
+    const wobbleSpeed = 1000 - (damageIntensity * 300); // Faster wobble = more damaged (700-1000ms)
+
+    // Create a wobbling/unstable rotation animation
+    this.tweens.add({
+      targets: barrier,
+      rotation: { from: -maxRotation, to: maxRotation },
+      duration: wobbleSpeed,
+      ease: 'Sine.easeInOut',
+      yoyo: true,
+      repeat: -1, // Infinite wobble
+      onStart: () => {
+        // Add some random vertical bobbing for extra instability
+        this.tweens.add({
+          targets: barrier,
+          y: barrier.y + (Math.random() - 0.5) * 4, // Small random bounce
+          duration: wobbleSpeed * 0.7,
+          ease: 'Power1.easeInOut',
+          yoyo: true,
+          repeat: -1
+        });
+      }
+    });
+
+    // For critically damaged barriers (≤250 health), add extra shake
+    if (health <= 250) {
+      this.tweens.add({
+        targets: barrier,
+        x: barrier.x + (Math.random() - 0.5) * 3, // Small horizontal shake
+        duration: 150,
+        ease: 'Power2.easeOut',
+        yoyo: true,
+        repeat: 2 // Just a few shakes
+      });
+    }
+  }
+
+  addThemedBackground() {
+    // Always start with dark background for classic theme
+    // Background will be added during i360 cutscene if Brighton theme is triggered
+    this.cameras.main.setBackgroundColor('#0a0a0a');
+  }
+
+  createWeaponCollectionParticles(weaponDrop: Phaser.Physics.Arcade.Sprite, weaponDef: WeaponDefinition) {
+    const currentTheme = themeManager.getCurrentTheme();
+
+    // Only create themed particles for Brighton theme
+    if (currentTheme.name !== 'brighton') {
+      return;
+    }
+
+    // Create particles based on weapon type
+    let particleKey = 'particle3'; // Default to debris
+    let particleCount = 6;
+
+    // Check weapon name for fish & chips
+    if (weaponDef?.name?.toLowerCase().includes('fish') ||
+        weaponDef?.name?.toLowerCase().includes('chips')) {
+      particleKey = 'particle2'; // Chips particles
+      particleCount = 10;
+    } else if (weaponDef?.name?.toLowerCase().includes('beer') ||
+               weaponDef?.name?.toLowerCase().includes('craft')) {
+      particleKey = 'particle3'; // Generic debris for beer
+      particleCount = 8;
+    }
+
+    // Create particles if the texture exists
+    if (this.textures.exists(particleKey)) {
+      for (let i = 0; i < particleCount; i++) {
+        const particle = this.add.sprite(
+          weaponDrop.x + (Math.random() - 0.5) * 30,
+          weaponDrop.y + (Math.random() - 0.5) * 30,
+          particleKey
+        );
+
+        // Scale down particles
+        if (particleKey === 'particle2') {
+          particle.setScale(0.4); // Chips particles
+        } else {
+          particle.setScale(0.5); // Other particles
+        }
+
+        // Add physics and movement
+        this.physics.add.existing(particle);
+        const particleBody = particle.body as Phaser.Physics.Arcade.Body;
+
+        particleBody.setVelocity(
+          (Math.random() - 0.5) * 150,
+          -Math.random() * 80 - 40
+        );
+
+        particleBody.setGravityY(250);
+
+        // Fade out and destroy
+        this.tweens.add({
+          targets: particle,
+          alpha: 0,
+          duration: 800,
+          onComplete: () => particle.destroy()
+        });
+      }
+    }
+  }
+
+  createAlienParticles(alien: Phaser.Physics.Arcade.Sprite) {
+    const currentTheme = themeManager.getCurrentTheme();
+
+    // Only create themed particles for Brighton theme
+    if (currentTheme.name !== 'brighton') {
+      return;
+    }
+
+    // Determine alien type from texture key
+    let particleKey = 'particle3'; // Default to debris
+    let particleCount = 6;
+
+    if (alien.texture.key.includes('alien1')) {
+      // Seagulls -> feathers
+      particleKey = 'particle1';
+      particleCount = 8;
+    } else if (alien.texture.key.includes('alien2')) {
+      // Tourists -> debris (generic)
+      particleKey = 'particle3';
+      particleCount = 6;
+    } else if (alien.texture.key.includes('alien3')) {
+      // Traffic wardens -> debris (generic)
+      particleKey = 'particle3';
+      particleCount = 6;
+    }
+
+    // Create particles if the texture exists
+    if (this.textures.exists(particleKey)) {
+      for (let i = 0; i < particleCount; i++) {
+        const particle = this.add.sprite(
+          alien.x + (Math.random() - 0.5) * 40,
+          alien.y + (Math.random() - 0.5) * 40,
+          particleKey
+        );
+
+        // Scale down particles (especially feathers)
+        if (particleKey === 'particle1') {
+          particle.setScale(0.3); // Scale feathers way down
+        } else {
+          particle.setScale(0.5); // Scale other particles down
+        }
+
+        // Add physics and movement
+        this.physics.add.existing(particle);
+        const particleBody = particle.body as Phaser.Physics.Arcade.Body;
+
+        particleBody.setVelocity(
+          (Math.random() - 0.5) * 200,
+          -Math.random() * 100 - 50
+        );
+
+        particleBody.setGravityY(300);
+
+        // Fade out and destroy
+        this.tweens.add({
+          targets: particle,
+          alpha: 0,
+          duration: 1000,
+          onComplete: () => particle.destroy()
+        });
+      }
+    }
+  }
+
+  createDamageParticles(x: number, y: number, health: number) {
+    // Create much more dramatic debris particles
+    const particleCount = 8 + Math.floor((1000 - health) / 120); // Way more particles (8-16)
+
+    for (let i = 0; i < particleCount; i++) {
+      const currentTheme = themeManager.getCurrentTheme();
+      let debris: Phaser.GameObjects.GameObject;
+
+      // Try to use themed particles first, then fall back to generic rectangles
+      if (currentTheme.name !== 'classic' && this.textures.exists('particle3')) {
+        // Use themed particle sprite (scaled down from 40x40)
+        debris = this.add.sprite(
+          x + (Math.random() - 0.5) * 80,
+          y + (Math.random() - 0.5) * 60,
+          'particle3'
+        );
+        (debris as Phaser.GameObjects.Sprite).setScale(0.1 + Math.random() * 0.3); // Scale to 4-16px equivalent
+      } else {
+        // Create generic colored rectangles as fallback
+        const debrisSize = Math.random() * 12 + 4; // Bigger pieces: 4-16px
+        const colors = [0xcccccc, 0x999999, 0x666666, 0xaaaaaa, 0x777777]; // Various grays
+        const debrisColor = Phaser.Utils.Array.GetRandom(colors);
+
+        debris = this.add.rectangle(
+          x + (Math.random() - 0.5) * 80, // Wider spawn area
+          y + (Math.random() - 0.5) * 60,
+          debrisSize,
+          debrisSize,
+          debrisColor
+        );
+      }
+
+      // Much more dramatic movement
+      const velocityX = (Math.random() - 0.5) * 200; // Faster horizontal movement
+      const velocityY = -Math.random() * 100 - 50; // Always fly upward first
+      const gravity = 150; // Add gravity effect
+
+      // Animate debris with physics-like motion
+      this.tweens.add({
+        targets: debris,
+        x: debris.x + velocityX,
+        y: debris.y + velocityY + gravity, // Arc motion
+        rotation: Math.random() * Math.PI * 4, // More rotation
+        scaleX: 0.1,
+        scaleY: 0.1,
+        alpha: 0,
+        duration: 1200 + Math.random() * 600, // Longer duration
+        ease: 'Quad.easeOut',
+        onComplete: () => debris.destroy()
+      });
+    }
+
+    // Add a dramatic flash effect on impact
+    const flash = this.add.circle(x, y, 30, 0xffffff, 0.8);
+    this.tweens.add({
+      targets: flash,
+      radius: 60,
+      alpha: 0,
+      duration: 200,
+      ease: 'Power2.easeOut',
+      onComplete: () => flash.destroy()
+    });
+
+    // Add screen shake on heavy damage
+    if (health <= 500) {
+      this.cameras.main.shake(100, 0.005); // Duration, intensity
+    }
+
+    // Add explosion burst for final destruction
+    if (health <= 250) {
+      this.createExplosionBurst(x, y);
+    }
+  }
+
+  createExplosionBurst(x: number, y: number) {
+    // Create a big explosion effect for critical damage
+    const burstCount = 15;
+    const colors = [0xff4400, 0xff8800, 0xffcc00, 0xffffff]; // Fire colors
+
+    for (let i = 0; i < burstCount; i++) {
+      const angle = (i / burstCount) * Math.PI * 2; // Radial pattern
+      const distance = 40 + Math.random() * 30;
+      const color = Phaser.Utils.Array.GetRandom(colors);
+
+      const spark = this.add.circle(x, y, Math.random() * 6 + 2, color);
+
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * distance,
+        y: y + Math.sin(angle) * distance,
+        alpha: 0,
+        scale: 0.1,
+        duration: 400 + Math.random() * 200,
+        ease: 'Power2.easeOut',
+        onComplete: () => spark.destroy()
+      });
+    }
+  }
+
+  createMassiveExplosion(x: number, y: number) {
+    // Create the biggest explosion when a barrier is completely destroyed
+    console.log('MASSIVE EXPLOSION!');
+
+    // 1. Huge screen shake
+    this.cameras.main.shake(500, 0.02); // Much longer and stronger shake
+
+    // 2. Massive white flash
+    const megaFlash = this.add.circle(x, y, 80, 0xffffff, 0.9);
+    this.tweens.add({
+      targets: megaFlash,
+      radius: 200,
+      alpha: 0,
+      duration: 600,
+      ease: 'Power3.easeOut',
+      onComplete: () => megaFlash.destroy()
+    });
+
+    // 3. Multiple explosion rings
+    const ringColors = [0xff2200, 0xff4400, 0xff6600, 0xff8800];
+    ringColors.forEach((color, index) => {
+      const ring = this.add.circle(x, y, 20, color, 0.7);
+
+      this.tweens.add({
+        targets: ring,
+        radius: 120 + (index * 30),
+        alpha: 0,
+        duration: 800 + (index * 100),
+        ease: 'Power2.easeOut',
+        delay: index * 100,
+        onComplete: () => ring.destroy()
+      });
+    });
+
+    // 4. Massive debris shower
+    const debrisCount = 30; // Way more debris than normal hits
+
+    for (let i = 0; i < debrisCount; i++) {
+      const debrisSize = Math.random() * 20 + 8; // Much bigger debris pieces
+      const colors = [0xcccccc, 0x999999, 0x666666, 0xaaaaaa, 0x777777, 0x555555];
+      const debrisColor = Phaser.Utils.Array.GetRandom(colors);
+
+      const debris = this.add.rectangle(
+        x + (Math.random() - 0.5) * 120, // Much wider spawn area
+        y + (Math.random() - 0.5) * 80,
+        debrisSize,
+        debrisSize,
+        debrisColor
+      );
+
+      // Explosive movement in all directions
+      const angle = Math.random() * Math.PI * 2;
+      const force = Math.random() * 300 + 150; // Much more explosive force
+      const velocityX = Math.cos(angle) * force;
+      const velocityY = Math.sin(angle) * force;
+
+      this.tweens.add({
+        targets: debris,
+        x: debris.x + velocityX,
+        y: debris.y + velocityY,
+        rotation: Math.random() * Math.PI * 6, // More spinning
+        scaleX: 0.1,
+        scaleY: 0.1,
+        alpha: 0,
+        duration: 2000 + Math.random() * 1000, // Much longer duration
+        ease: 'Quad.easeOut',
+        onComplete: () => debris.destroy()
+      });
+    }
+
+    // 5. Fire sparks radiating outward
+    const sparkCount = 25;
+    const fireColors = [0xff2200, 0xff4400, 0xff6600, 0xff8800, 0xffaa00, 0xffcc00];
+
+    for (let i = 0; i < sparkCount; i++) {
+      const angle = (i / sparkCount) * Math.PI * 2;
+      const distance = 80 + Math.random() * 60;
+      const color = Phaser.Utils.Array.GetRandom(fireColors);
+
+      const spark = this.add.circle(x, y, Math.random() * 8 + 3, color);
+
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * distance,
+        y: y + Math.sin(angle) * distance,
+        alpha: 0,
+        scale: 0.2,
+        duration: 800 + Math.random() * 400,
+        ease: 'Power2.easeOut',
+        onComplete: () => spark.destroy()
+      });
+    }
   }
 
   handleAlienShooting() {
@@ -931,6 +1797,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   fireAlienBullet(x: number, y: number) {
+    // Play alien shooting sound
+    try {
+      getAudioManager().alienShoot();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
     const bullet = this.physics.add.sprite(x, y + 10, 'alien_bullet');
     bullet.setScale(1);
     bullet.setDepth(10);
@@ -941,7 +1814,7 @@ export class GameScene extends Phaser.Scene {
 
   playerHitByBullet(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const bulletSprite = bullet as Phaser.Physics.Arcade.Sprite;
-    
+
     // Check if phase shield is active (intangible - bullets pass through)
     if (this.activeShield === 'phaseShield') {
       console.log('👻 Bullet passed through phase shield!');
@@ -970,7 +1843,7 @@ export class GameScene extends Phaser.Scene {
       
       // Set velocity AFTER group transfer to ensure physics body is properly configured
       if (bulletSprite.body) {
-        bulletSprite.body.setVelocity(currentVelX, -Math.abs(currentVelY));
+        bulletSprite.body.velocity.set(currentVelX, -Math.abs(currentVelY));
         console.log('🔄 AFTER reflection - New velocity:', bulletSprite.body.velocity.x, bulletSprite.body.velocity.y);
       } else {
         console.error('🔄 ERROR: Bullet has no body after group transfer!');
@@ -1002,6 +1875,14 @@ export class GameScene extends Phaser.Scene {
     bulletSprite.destroy();
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
+
+    // Play player hit sound
+    try {
+      getAudioManager().playerHit();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
     // Flash lives indicator
     this.tweens.add({
       targets: this.livesText,
@@ -1014,8 +1895,8 @@ export class GameScene extends Phaser.Scene {
     });
     // Screen flash
     this.cameras.main.flash(200, 255, 0, 0);
-    // Create explosion at player position
-    this.createExplosion(this.player.x, this.player.y);
+    // Create massive explosion at player position
+    this.createMassivePlayerExplosion(this.player.x, this.player.y);
     // Brief invincibility/flash effect
     this.player.setTint(0xff0000);
     this.time.delayedCall(200, () => {
@@ -1047,13 +1928,35 @@ export class GameScene extends Phaser.Scene {
       });
       return; // No damage
     }
+
+    if (this.activeShield === 'reflectShield') {
+      console.log('🔄 Invader collision absorbed by reflect shield!');
+      // Show golden shield effect (can't reflect invaders, just block them)
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 50, 0x88ff00, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+      return; // No damage
+    }
     
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
-    
-    // Create explosion at player position
-    this.createExplosion(this.player.x, this.player.y);
-    
+
+    // Play player hit sound
+    try {
+      getAudioManager().playerHit();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Create massive explosion at player position
+    this.createMassivePlayerExplosion(this.player.x, this.player.y);
+
     if (this.lives <= 0) {
       this.gameOver();
     }
@@ -1061,8 +1964,26 @@ export class GameScene extends Phaser.Scene {
 
   nextWave() {
     this.waveTransitionInProgress = true;
+
+    // Always increment wave number for continuous progression
     this.wave++;
+
+    // Determine theme based on wave cycle (themes repeat every MAX_WAVES)
+    const themeIndex = ((this.wave - 1) % CONFIG.MAX_WAVES) + 1; // 1-based theme cycling
+    if (themeIndex === 1) {
+      // Every 4th, 7th, 10th wave etc. goes back to classic theme
+      themeManager.setTheme('classic');
+      console.log(`🔄 Wave ${this.wave}: Theme cycling back to classic (theme cycle ${themeIndex})`);
+    }
+
     this.waveText.setText(`Wave: ${this.wave}`);
+
+    // Play wave complete sound
+    try {
+      getAudioManager().waveComplete();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Clear all projectiles to prevent carry-over kills
     this.clearAllProjectiles();
@@ -1079,7 +2000,34 @@ export class GameScene extends Phaser.Scene {
     } else {
       console.log('❌ Wave completion - no weapon drop this time');
     }
-    
+
+    // Show themed cutscenes based on theme cycle position
+    // (themeIndex already calculated above)
+
+    // Show special i360 cutscene for theme cycle 2 (Brighton theme waves)
+    if (themeIndex === 2) {
+      // Check if we have Brighton theme available (regardless of current theme)
+      const availableThemes = themeManager.getAvailableThemes();
+      const brightonTheme = availableThemes.find(theme => theme.name === 'brighton');
+      if (brightonTheme) {
+        console.log(`🎬 Wave ${this.wave}: Showing Brighton cutscene (theme cycle ${themeIndex})`);
+        this.showWave2AnnouncementThenCutscene();
+        return;
+      }
+    }
+
+    // Show Competitor Carnage theme for theme cycle 3
+    if (themeIndex === 3) {
+      // Check if we have Competitor theme available (regardless of current theme)
+      const availableThemes = themeManager.getAvailableThemes();
+      const competitorTheme = availableThemes.find(theme => theme.name === 'competitors');
+      if (competitorTheme) {
+        console.log(`🎬 Wave ${this.wave}: Showing Competitor Carnage cutscene (theme cycle ${themeIndex})`);
+        this.showWave3AnnouncementThenCutscene();
+        return;
+      }
+    }
+
     // Show wave transition cutscene
     this.showWaveCutscene();
   }
@@ -1089,17 +2037,1514 @@ export class GameScene extends Phaser.Scene {
     this.bullets.children.entries.forEach((bullet) => {
       bullet.destroy();
     });
-    
+
     // Clear alien bullets
     this.alienBullets.children.entries.forEach((bullet) => {
       bullet.destroy();
     });
-    
+
     // Clear UFO bombs
     this.ufoBombs.children.entries.forEach((bomb) => {
       bomb.destroy();
     });
+
+    // Clear UFO lasers
+    this.ufoLasers.children.entries.forEach((laser) => {
+      laser.destroy();
+    });
+
+    // Clear weapon drops and supply planes to prevent carry-over between waves
+    this.weaponDrops.children.entries.forEach((drop) => {
+      // Clean up any associated parachutes
+      const parachute = drop.getData('parachute');
+      const parachuteTimer = drop.getData('parachuteTimer');
+      if (parachute && parachute.active) {
+        parachute.destroy();
+      }
+      if (parachuteTimer) {
+        parachuteTimer.destroy();
+      }
+      drop.destroy();
+    });
+
+    this.supplyPlanes.children.entries.forEach((plane) => {
+      plane.destroy();
+    });
+
+    this.parachutes.children.entries.forEach((parachute) => {
+      parachute.destroy();
+    });
+
+    console.log('🧹 Cleared all projectiles and weapon drops for wave transition');
   }
+
+  showWave2AnnouncementThenCutscene() {
+    const dimensions = getGameDimensions();
+
+    // Stop any current player movement
+    this.player.setVelocityX(0);
+
+    // Block firing during announcement
+    this.cutsceneActive = true;
+
+    // Wave 2 announcement text
+    this.cutsceneWaveText = this.add.text(dimensions.width / 2, dimensions.height / 2, 'WAVE 2', {
+      fontSize: '48px',
+      color: '#00ff00',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    this.cutsceneReadyText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 60, 'GET READY!', {
+      fontSize: '24px',
+      color: '#ffffff',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    // Flash effect
+    this.tweens.add({
+      targets: [this.cutsceneWaveText, this.cutsceneReadyText],
+      alpha: 0.3,
+      duration: 300,
+      yoyo: true,
+      repeat: 3
+    });
+
+
+    // Remove announcement and start i360 cutscene after 2 seconds
+    this.time.delayedCall(2000, () => {
+      if (this.cutsceneWaveText) {
+        this.cutsceneWaveText.destroy();
+        this.cutsceneWaveText = undefined;
+      }
+      if (this.cutsceneReadyText) {
+        this.cutsceneReadyText.destroy();
+        this.cutsceneReadyText = undefined;
+      }
+
+      // Now start the i360 cutscene
+      this.showI360Cutscene();
+    });
+  }
+
+  showWave3AnnouncementThenCutscene() {
+    const dimensions = getGameDimensions();
+
+    // Stop any current player movement
+    this.player.setVelocityX(0);
+
+    // Block firing during announcement
+    this.cutsceneActive = true;
+
+    this.showCompetitorCutscene();
+
+
+  }
+
+  showCompetitorCutscene() {
+    const dimensions = getGameDimensions();
+
+    // Start wave music after cutscene
+    try {
+      console.log('🎵 Playing wave music for wave', this.wave);
+      getAudioManager().playWaveMusic(this.wave);
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Block firing during cutscene
+    this.cutsceneActive = true;
+    this.player.setVelocityX(0);
+
+    console.log('🎬 Starting Competitor Carnage cutscene sequence - SWITCHING TO COMPETITORS THEME!');
+
+    // Clear all existing UFOs and prevent new spawns during cutscene (same as Brighton)
+    this.ufos.children.entries.forEach((ufo) => {
+      ufo.destroy();
+    });
+    console.log('🛸 Cleared all existing UFOs for cutscene');
+
+    // Clear all supply planes (same as Brighton)
+    this.supplyPlanes.children.entries.forEach((plane) => {
+      plane.destroy();
+    });
+    console.log('✈️ Cleared all supply planes for cutscene');
+
+    // Clear all weapon drops (same as Brighton)
+    this.weaponDrops.children.entries.forEach((drop) => {
+      // Clean up any associated parachutes
+      const parachute = drop.getData('parachute');
+      const parachuteTimer = drop.getData('parachuteTimer');
+      if (parachute) {
+        parachute.destroy();
+      }
+      if (parachuteTimer) {
+        parachuteTimer.destroy();
+      }
+      drop.destroy();
+    });
+    console.log('🎁 Cleared all weapon drops for cutscene');
+
+    // Clear all parachutes (same as Brighton)
+    this.parachutes.children.entries.forEach((parachute) => {
+      parachute.destroy();
+    });
+    console.log('🪂 Cleared all parachutes for cutscene');
+
+    // Hide existing barriers during cutscene (same as Brighton - don't destroy!)
+    this.barriers.children.entries.forEach((barrier) => {
+      const barrierSprite = barrier as Phaser.Physics.Arcade.Sprite;
+      barrierSprite.setVisible(false);
+    });
+
+    // Clear existing invaders for cutscene
+    this.invaders.children.entries.forEach((invader) => {
+      invader.destroy();
+    });
+    console.log('👾 Cleared existing invaders for cutscene');
+
+    // Switch to Competitor theme - assets already loaded at boot
+    console.log('🎨 Switching to Competitor theme during cutscene');
+    themeManager.setTheme('competitors');
+
+    // Update existing player sprite to use competitor theme
+    this.updatePlayerToCurrentTheme();
+
+    // Step 1: Fade out existing background first
+    this.fadeOutBackground(() => {
+      // Step 2: Show cutscene text after background fades
+     // this.showCompetitorCutsceneText(dimensions)
+     
+     // Wave 3 announcement text
+    // Wave 2 announcement text
+    this.cutsceneWaveText = this.add.text(dimensions.width / 2, dimensions.height / 2, 'WAVE 2', {
+      fontSize: '48px',
+      color: '#00ff00',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5).setDepth(1000);
+
+    this.cutsceneReadyText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 60, 'GET READY!', {
+      fontSize: '24px',
+      color: '#ffffff',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5).setDepth(1000);
+
+    this.cutsceneReadyText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 100, 'COMPETITOR CARNAGE!', {
+      fontSize: '32px',
+      color: '#ff8800',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5).setDepth(1000);
+
+    const subtitleText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 130, 'Defend the Creative Kingdom! defeat our competitors!', {
+      fontSize: '20px',
+      color: '#ffffff',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5).setDepth(1000);
+
+    // Flash effect
+    this.tweens.add({
+      targets: [this.cutsceneWaveText, this.cutsceneReadyText, subtitleText],
+      alpha: 0.3,
+      duration: 300,
+      yoyo: true,
+      repeat: 3
+    });
+
+      // Remove announcement and start competitor cutscene after 2.5 seconds
+      this.time.delayedCall(2500, () => {
+        if (this.cutsceneWaveText) {
+          this.cutsceneWaveText.destroy();
+          this.cutsceneWaveText = undefined;
+        }
+        if (this.cutsceneReadyText) {
+          this.cutsceneReadyText.destroy();
+          this.cutsceneReadyText = undefined;
+        }
+        if (subtitleText) {
+          subtitleText.destroy();
+        }
+  
+        // Now start the competitor cutscene
+        this.continueCompetitorCutsceneSequence(dimensions);
+      });
+    });
+
+    // These steps will be called from the fade-out callback chain
+  }
+
+  updatePlayerToCurrentTheme() {
+    console.log('👤 Updating player sprite to current theme');
+
+    if (this.player) {
+      const playerKey = themeManager.getCurrentAssetKey('player');
+      this.player.setTexture(playerKey);
+      console.log(`✅ Player texture updated to: ${playerKey}`);
+    }
+  }
+
+  fadeOutBackground(callback: () => void) {
+    console.log('🌅 Fading out existing background');
+
+    // Create a black overlay that fades in (simulating background fade out)
+    const overlay = this.add.graphics();
+    overlay.fillStyle(0x000000); // Pure black for clean transition
+    overlay.fillRect(0, 0, this.cameras.main.width, this.cameras.main.height);
+    overlay.setAlpha(0);
+    overlay.setDepth(50); // Above background but below UI
+
+    this.tweens.add({
+      targets: overlay,
+      alpha: 1,
+      duration: 800, // Faster fade out
+      ease: 'Power2.easeOut',
+      onComplete: () => {
+        // Set camera background to black and keep overlay during transition
+        this.cameras.main.setBackgroundColor('#000000');
+
+        // Store overlay reference for cleanup later
+        if (!this.backgroundOverlay) {
+          this.backgroundOverlay = overlay;
+        }
+
+        // Continue immediately without delay - overlay will be cleaned up when new background fades in
+        callback();
+      }
+    });
+  }
+
+  createCompetitorBarriers(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🛡️ Creating competitor barriers (social platforms)');
+
+    // Clear existing barriers
+    this.barriers.clear(true, true);
+    this.createBarriers(120, 120, 200)
+  /*
+    // Create Competitor barriers with materialization effect (same as Brighton)
+    const barrierCount = 4;
+    const barrierSpacing = dimensions.width / (barrierCount + 1);
+    const barrierY = dimensions.height * 0.75;
+
+    for (let i = 0; i < barrierCount; i++) {
+      const x = barrierSpacing * (i + 1);
+      const barrierKey = themeManager.getCurrentAssetKey(`barrier${i + 1}_intact`);
+      const barrier = this.physics.add.sprite(x, barrierY, barrierKey);
+
+      // Competitor barriers are 120x120px according to user
+      barrier.setDisplaySize(120, 120);
+      barrier.setOrigin(0.5, 0.5);
+      barrier.body.setImmovable(true);
+      barrier.body.setSize(112, 112);
+
+      // Store barrier data
+      barrier.setData('barrierIndex', i);
+      barrier.setData('health', 1000);
+
+      // Start invisible and fade in (materialization effect)
+      barrier.setAlpha(0);
+      this.tweens.add({
+        targets: barrier,
+        alpha: 1,
+        duration: 800,
+        delay: i * 200,
+        ease: 'Power2.easeOut'
+      });
+
+      this.barriers.add(barrier);
+    }
+      */
+  }
+
+  fadeInCompetitorBackground(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🎨 Fading in competitor background');
+
+    // Check if competitor background exists
+    const backgroundKey = themeManager.getCurrentAssetKey('background');
+    if (this.textures.exists(backgroundKey)) {
+      // Add competitor background and fade it in
+      const background = this.add.image(dimensions.width / 2, dimensions.height / 2, backgroundKey);
+      background.setDisplaySize(dimensions.width, dimensions.height);
+      background.setDepth(-1); // Behind everything else
+      background.setAlpha(0);
+
+      // Fade in the background
+      this.tweens.add({
+        targets: background,
+        alpha: 1,
+        duration: 1500,
+        ease: 'Power2.easeOut',
+        onComplete: () => {
+          // Clean up background overlay after new background fades in
+          if (this.backgroundOverlay) {
+            this.backgroundOverlay.destroy();
+            this.backgroundOverlay = undefined;
+            console.log('🧹 Cleaned up background overlay after fade in');
+          }
+        }
+      });
+
+      console.log('✅ Competitor background faded in');
+    } else {
+      console.log('❌ Competitor background not found, keeping dark background');
+      // Clean up overlay even if no background exists
+      if (this.backgroundOverlay) {
+        this.backgroundOverlay.destroy();
+        this.backgroundOverlay = undefined;
+        console.log('🧹 Cleaned up background overlay (no competitor background)');
+      }
+    }
+  }
+
+  createCompetitorInvadersCutscene(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('👾 Creating competitor invaders for cutscene');
+
+    const formation = getInvaderFormation(dimensions);
+    const startX = (dimensions.width - (formation.cols * formation.spacing)) / 2;
+    const tempInvaders: Phaser.GameObjects.Sprite[] = [];
+
+    for (let row = 0; row < formation.rows; row++) {
+      for (let col = 0; col < formation.cols; col++) {
+        const finalX = startX + (col * formation.spacing);
+        let finalY = formation.startY;
+        if (row === 0) {
+          finalY += row * 41;
+        } else if (row <= 2) {
+          finalY += row * 46;
+        } else {
+          finalY += row * 45;
+        }
+
+        // Theme-aware competitor sprite selection
+        let invaderType: string;
+        let invaderAnimKey: string;
+        if (row <= 1) {
+          // Top 2 rows - Competitor type 2 (Hootsuite/Sprout)
+          invaderAnimKey = themeManager.getCurrentAssetKey('alien2_anim');
+          invaderType = themeManager.getCurrentAssetKey('alien2_frame01');
+        } else if (row <= 4) {
+          // Middle 3 rows - Competitor type 3 (Planoly)
+          invaderAnimKey = themeManager.getCurrentAssetKey('alien3_anim');
+          invaderType = themeManager.getCurrentAssetKey('alien3_frame01');
+        } else {
+          // Bottom rows - Competitor type 1 (Buffer/Later)
+          invaderAnimKey = themeManager.getCurrentAssetKey('alien1_anim');
+          invaderType = themeManager.getCurrentAssetKey('alien1_frame01');
+        }
+
+        const invader = this.add.sprite(finalX, -100, invaderType);
+        if (this.anims.exists(invaderAnimKey)) {
+          invader.play(invaderAnimKey);
+        }
+        tempInvaders.push(invader);
+
+        // Drop down with bounce (same as Brighton)
+        this.tweens.add({
+          targets: invader,
+          y: finalY,
+          duration: 1000,
+          delay: row * 200 + col * 50,
+          ease: 'Bounce.easeOut'
+        });
+      }
+    }
+
+    // After all invaders are in place, finish cutscene (same timing as Brighton)
+    this.time.delayedCall(3000, () => {
+      console.log('🎬 Competitor cutscene complete, finishing');
+      this.finishCompetitorCutsceneComplete(tempInvaders);
+    });
+  }
+
+  finishCompetitorCutsceneComplete(tempInvaders: Phaser.GameObjects.Sprite[]) {
+    console.log('✅ Competitor cutscene complete, transitioning to themed gameplay');
+
+    // Destroy temporary sprites (same as Brighton)
+    tempInvaders.forEach(invader => invader.destroy());
+
+    // Create real game invaders for themed gameplay (same as Brighton)
+    this.createInvaders();
+
+    // Start wave music after cutscene completion (same as Brighton)
+    try {
+      console.log(`🎵 Starting wave ${this.wave} music after cutscene completion`);
+      getAudioManager().playWaveMusic(this.wave);
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // End cutscene state (same as Brighton)
+    this.cutsceneActive = false;
+    this.waveTransitionInProgress = false;
+
+    console.log(`🎮 Wave ${this.wave} Competitor Carnage gameplay started!`);
+  }
+/*
+  showCompetitorCutsceneText(dimensions: ReturnType<typeof getGameDimensions>) {
+    // Show "The Social Media Wars" subtitle
+    const titleText = this.add.text(dimensions.width / 2, dimensions.height / 2 - 100, 'THE SOCIAL MEDIA WARS', {
+      fontSize: '36px',
+      color: '#ff4400',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    const descriptionText = this.add.text(dimensions.width / 2, dimensions.height / 2 - 50, 'Competitor logos invade!', {
+      fontSize: '24px',
+      color: '#ff8800',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    const readyText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 50, 'Inkie Robot, engage!', {
+      fontSize: '28px',
+      color: '#00ff88',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    // Flash effect for dramatic impact
+    this.tweens.add({
+      targets: [titleText, descriptionText, readyText],
+      alpha: 0.2,
+      duration: 400,
+      yoyo: true,
+      repeat: 2
+    });
+
+    // After text flashing, continue with the cutscene sequence
+    this.time.delayedCall(2500, () => {
+      // Clean up cutscene text
+      if (titleText) titleText.destroy();
+      if (descriptionText) descriptionText.destroy();
+      if (readyText) readyText.destroy();
+
+      // Continue the cutscene sequence
+      this.continueCompetitorCutsceneSequence(dimensions);
+    });
+  }
+*/
+  continueCompetitorCutsceneSequence(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🎬 Continuing competitor cutscene sequence');
+
+    // Step 3: Create barriers with competitor theme
+    this.createCompetitorBarriers(dimensions);
+
+    // Step 4: Fade in competitor background after barriers appear
+    this.time.delayedCall(1000, () => {
+      console.log('🌆 Fading in competitor background');
+      this.fadeInCompetitorBackground(dimensions);
+    });
+
+    // Step 5: Create competitor invaders dropping in after background fades
+    this.time.delayedCall(2000, () => {
+      this.createCompetitorInvadersCutscene(dimensions);
+    });
+  }
+
+  clearAllSprites() {
+    console.log('🧹 Clearing all existing sprites from scene');
+
+    // Destroy all invaders
+    this.invaders.clear(true, true);
+
+    // Destroy all UFOs
+    this.ufos.clear(true, true);
+
+    // Destroy all barriers
+    this.barriers.clear(true, true);
+
+    // Destroy all weapon drops and delivery systems
+    this.weaponDrops.clear(true, true);
+    this.supplyPlanes.clear(true, true);
+    this.parachutes.clear(true, true);
+    this.meteors.clear(true, true);
+    this.meteorTrails.clear(true, true);
+
+    // Destroy all bullets and explosions
+    this.bullets.clear(true, true);
+    this.alienBullets.clear(true, true);
+    this.explosions.clear(true, true);
+    this.ufoBombs.clear(true, true);
+    this.ufoLasers.clear(true, true);
+    this.shockwaves.clear(true, true);
+
+    // Destroy player (will be recreated)
+    if (this.player) {
+      this.player.destroy();
+    }
+
+    console.log('✅ All sprites cleared from scene');
+  }
+
+  loadNewThemeAssetsWithCallback(themeName: string, callback: () => void) {
+    console.log(`📥 Loading ${themeName} theme assets with callback`);
+
+    // Get runtime assets from the theme manager
+    const assetsToLoad = themeManager.getRuntimeAssets();
+
+    let loadCount = 0;
+    const totalAssets = assetsToLoad.length;
+
+    assetsToLoad.forEach(asset => {
+      const fullPath = themeManager.getAssetPath(asset.filename);
+
+      // Remove old texture if it exists
+      if (this.textures.exists(asset.key)) {
+        this.textures.remove(asset.key);
+      }
+
+      // Load the new theme version directly with the correct key
+      this.load.image(asset.key, fullPath);
+      console.log(`📥 Loading ${themeName} asset: ${asset.key} from ${fullPath}`);
+    });
+
+    // Handle individual file loading
+    this.load.on('filecomplete', (key: string) => {
+      loadCount++;
+      console.log(`✅ Loaded ${loadCount}/${totalAssets}: ${key}`);
+    });
+
+    // Handle the loading completion
+    this.load.once('complete', () => {
+      console.log(`✅ ${themeName} assets loaded successfully!`);
+
+      // Recreate animations with the new textures
+      this.createThemeAnimationsAtRuntime();
+
+      console.log(`🎭 ${themeName} theme assets are ready for sprite creation!`);
+
+      // Call the callback when everything is ready
+      callback();
+    });
+
+    this.load.once('loaderror', (file: any) => {
+      console.warn(`❌ Failed to load ${themeName} asset ${file.key}: ${file.src}`);
+      // Still call callback to prevent hanging
+      callback();
+    });
+
+    // Start the loading process
+    this.load.start();
+  }
+
+  loadNewThemeAssets(themeName: string) {
+    this.loadNewThemeAssetsWithCallback(themeName, () => {
+      // Default: do nothing when complete
+    });
+  }
+
+  createThemeAnimationsAtRuntime() {
+    console.log('🎬 Creating theme alien animations');
+
+    // Remove existing animations first
+    const animsToRecreate = ['alien1_anim', 'alien2_anim', 'alien3_anim'];
+    animsToRecreate.forEach(animKey => {
+      if (this.anims.exists(animKey)) {
+        this.anims.remove(animKey);
+        console.log(`🗑️ Removed existing animation: ${animKey}`);
+      }
+    });
+
+    // Recreate animations with new theme sprites
+    if (this.textures.exists('alien1_frame01')) {
+      this.anims.create({
+        key: 'alien1_anim',
+        frames: [
+          { key: 'alien1_frame01' },
+          { key: 'alien1_frame02' },
+          { key: 'alien1_frame03' }
+        ],
+        frameRate: 4, // Animation speed for type 1 aliens
+        repeat: -1
+      });
+      console.log('✅ Created alien1_anim for new theme');
+    }
+
+    if (this.textures.exists('alien2_frame01')) {
+      this.anims.create({
+        key: 'alien2_anim',
+        frames: [
+          { key: 'alien2_frame01' },
+          { key: 'alien2_frame02' },
+          { key: 'alien2_frame03' }
+        ],
+        frameRate: 2, // Slower animation for type 2 aliens
+        repeat: -1
+      });
+      console.log('✅ Created alien2_anim for new theme');
+    }
+
+    if (this.textures.exists('alien3_frame01')) {
+      this.anims.create({
+        key: 'alien3_anim',
+        frames: [
+          { key: 'alien3_frame01' },
+          { key: 'alien3_frame02' },
+          { key: 'alien3_frame03' }
+        ],
+        frameRate: 3, // Animation speed for type 3 aliens
+        repeat: -1
+      });
+      console.log('✅ Created alien3_anim for new theme');
+    }
+  }
+
+  createPlayerForNewWave() {
+    const { width, height } = getGameDimensions();
+    const { x: playerX, y: playerY } = getPlayerPosition();
+
+    console.log('👤 Creating player for new wave with current theme');
+
+    // Create player with current theme
+    this.player = this.physics.add.sprite(playerX, playerY, 'player');
+    this.player.setDisplaySize(48, 36);
+    this.player.setCollideWorldBounds(true);
+    this.player.setOrigin(0.5, 0.5);
+
+    // Set player physics properties
+    this.player.body.setSize(40, 32);
+    this.player.setBounce(0);
+    this.player.setDragX(800);
+  }
+
+  createBarriersForNewWave() {
+    console.log('🛡️ Creating barriers for new wave with current theme');
+
+    const dimensions = getGameDimensions();
+    const barrierCount = 4;
+    const barrierSpacing = dimensions.width / (barrierCount + 1);
+    const barrierY = dimensions.height * 0.75;
+
+    for (let i = 0; i < barrierCount; i++) {
+      const x = barrierSpacing * (i + 1);
+      const barrier = this.physics.add.sprite(x, barrierY, `barrier${i + 1}_intact`);
+
+      barrier.setDisplaySize(80, 60);
+      barrier.setOrigin(0.5, 0.5);
+      barrier.body.setImmovable(true);
+      barrier.body.setSize(72, 54);
+
+      // Store barrier data
+      barrier.setData('barrierIndex', i);
+      barrier.setData('health', 1000);
+
+      this.barriers.add(barrier);
+    }
+  }
+
+  setupCollisionsAfterRecreation() {
+    console.log('🔧 Re-establishing collision detection after sprite recreation');
+
+    // Note: Group-based collisions don't need to be re-established because they're already set up
+    // But player-specific collisions need to be re-established since this.player is a new object
+    // The existing collisions with groups (this.invaders, this.barriers, etc.) should still work
+    // because the groups themselves weren't destroyed, only cleared and repopulated
+
+    // The main issue is that this.player is now a new sprite object, so we need to make sure
+    // it has proper physics body setup
+    if (this.player && this.player.body) {
+      this.player.setCollideWorldBounds(true);
+      this.player.body.setSize(40, 32);
+      this.player.setBounce(0);
+      this.player.setDragX(800);
+      console.log('✅ Player collision properties re-established');
+    }
+
+    console.log('✅ Collision detection re-established');
+  }
+
+  disableAllSprites() {
+    console.log('🛑 Disabling all sprites and render cycles during texture swap');
+
+    // Disable player - both visibility and active state
+    if (this.player) {
+      this.player.setVisible(false);
+      this.player.setActive(false);
+    }
+
+    // Disable all invaders and stop animations
+    this.invaders.children.entries.forEach((invader: any) => {
+      invader.setVisible(false);
+      invader.setActive(false);
+      if (invader.anims && invader.anims.isPlaying) {
+        invader.anims.stop();
+      }
+    });
+
+    // Disable all UFOs
+    this.ufos.children.entries.forEach((ufo: any) => {
+      ufo.setVisible(false);
+      ufo.setActive(false);
+      if (ufo.anims && ufo.anims.isPlaying) {
+        ufo.anims.stop();
+      }
+    });
+
+    // Disable all barriers
+    this.barriers.children.entries.forEach((barrier: any) => {
+      barrier.setVisible(false);
+      barrier.setActive(false);
+    });
+
+    // Disable all weapon drops
+    this.weaponDrops.children.entries.forEach((drop: any) => {
+      drop.setVisible(false);
+      drop.setActive(false);
+    });
+
+    // Disable bullets and other sprites
+    this.bullets.children.entries.forEach((bullet: any) => {
+      bullet.setVisible(false);
+      bullet.setActive(false);
+    });
+
+    this.alienBullets.children.entries.forEach((bullet: any) => {
+      bullet.setVisible(false);
+      bullet.setActive(false);
+    });
+
+    // Disable explosions
+    this.explosions.children.entries.forEach((explosion: any) => {
+      explosion.setVisible(false);
+      explosion.setActive(false);
+    });
+  }
+
+  enableAllSprites() {
+    console.log('✅ Re-enabling all sprites after texture swap');
+
+    // Re-enable player
+    if (this.player) {
+      this.player.setVisible(true);
+      this.player.setActive(true);
+    }
+
+    // Re-enable all invaders and restart animations
+    this.invaders.children.entries.forEach((invader: any) => {
+      invader.setVisible(true);
+      invader.setActive(true);
+
+      // Restart animation based on alien type
+      if (invader.getData && invader.getData('type')) {
+        const alienType = invader.getData('type');
+        const animKey = `alien${alienType}_anim`;
+        if (this.anims.exists(animKey)) {
+          invader.anims.play(animKey);
+        }
+      }
+    });
+
+    // Re-enable all UFOs
+    this.ufos.children.entries.forEach((ufo: any) => {
+      ufo.setVisible(true);
+      ufo.setActive(true);
+      // UFO animations will be handled by their update logic
+    });
+
+    // Re-enable all barriers
+    this.barriers.children.entries.forEach((barrier: any) => {
+      barrier.setVisible(true);
+      barrier.setActive(true);
+    });
+
+    // Re-enable all weapon drops
+    this.weaponDrops.children.entries.forEach((drop: any) => {
+      drop.setVisible(true);
+      drop.setActive(true);
+    });
+
+    // Re-enable bullets and other sprites
+    this.bullets.children.entries.forEach((bullet: any) => {
+      bullet.setVisible(true);
+      bullet.setActive(true);
+    });
+
+    this.alienBullets.children.entries.forEach((bullet: any) => {
+      bullet.setVisible(true);
+      bullet.setActive(true);
+    });
+
+    // Re-enable explosions
+    this.explosions.children.entries.forEach((explosion: any) => {
+      explosion.setVisible(true);
+      explosion.setActive(true);
+    });
+  }
+
+  showI360Cutscene() {
+    const dimensions = getGameDimensions();
+      // Start wave music after cutscene
+      try {
+        console.log('🎵 Playing wave music for wave', this.wave);
+        getAudioManager().playWaveMusic(this.wave);
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
+
+    // Block firing during cutscene
+    this.cutsceneActive = true;
+    this.player.setVelocityX(0);
+
+    console.log('🎬 Starting 7-step i360 cutscene sequence - SWITCHING TO BRIGHTON THEME!');
+
+    // Clear all existing UFOs and prevent new spawns during cutscene
+    this.ufos.children.entries.forEach((ufo) => {
+      ufo.destroy();
+    });
+    console.log('🛸 Cleared all existing UFOs for cutscene');
+
+    // Clear all supply planes
+    this.supplyPlanes.children.entries.forEach((plane) => {
+      plane.destroy();
+    });
+    console.log('✈️ Cleared all supply planes for cutscene');
+
+    // Clear all weapon drops
+    this.weaponDrops.children.entries.forEach((drop) => {
+      // Clean up any associated parachutes
+      const parachute = drop.getData('parachute');
+      const parachuteTimer = drop.getData('parachuteTimer');
+      if (parachute && parachute.active) {
+        parachute.destroy();
+      }
+      if (parachuteTimer) {
+        parachuteTimer.destroy();
+      }
+      drop.destroy();
+    });
+    console.log('🎁 Cleared all weapon drops for cutscene');
+
+    // Clear all parachutes (in case any are orphaned)
+    this.parachutes.children.entries.forEach((parachute) => {
+      parachute.destroy();
+    });
+    console.log('🪂 Cleared all parachutes for cutscene');
+
+    // Hide existing barriers during cutscene
+    this.barriers.children.entries.forEach((barrier) => {
+      const barrierSprite = barrier as Phaser.Physics.Arcade.Sprite;
+      barrierSprite.setVisible(false);
+    });
+
+    // Runtime theme switch to Brighton
+    themeManager.setTheme('brighton');
+    console.log('🎨 Switched to Brighton theme during cutscene');
+
+    // Step 1: i360 Spike Rises (6 seconds)
+    this.step1_SpikeRises(dimensions);
+  }
+
+  step1_SpikeRises(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🏗️ Step 1: i360 spike rising from bottom');
+
+    // Create i360 spike sprite (starts completely below screen)
+    let spikeSprite: Phaser.GameObjects.Sprite;
+    const spikeStartY = dimensions.height + 800; // Start much lower off-screen
+
+    if (this.textures.exists('i360_spike')) {
+      spikeSprite = this.add.sprite(dimensions.width / 2, spikeStartY, 'i360_spike');
+    } else {
+      // Fallback to placeholder rectangle with 3D effect (same as Boot.ts)
+      const spikeGraphics = this.add.graphics();
+      const spikeHeight = 1200; // Longer spike to match Boot.ts
+
+      // Main spike with 3D metallic effect
+      spikeGraphics.fillStyle(0xaaaaaa);
+      spikeGraphics.fillRect(-16, 0, 32, spikeHeight);
+
+      // Left edge (darker for depth)
+      spikeGraphics.fillStyle(0x666666);
+      spikeGraphics.fillRect(-16, 0, 4, spikeHeight);
+
+      // Right edge (lighter for highlight)
+      spikeGraphics.fillStyle(0xcccccc);
+      spikeGraphics.fillRect(12, 0, 4, spikeHeight);
+
+      // Center highlight strip
+      spikeGraphics.fillStyle(0xdddddd);
+      spikeGraphics.fillRect(-2, 0, 4, spikeHeight);
+
+      spikeGraphics.x = dimensions.width / 2;
+      spikeGraphics.y = spikeStartY;
+      spikeSprite = spikeGraphics as any;
+    }
+
+    // Create UFO attached to the spike (positioned on the pole, not floating above)
+    const ufoOffsetFromSpikeBase = 180; // UFO sits higher up on the pole
+    // Use frame 2 (straight on view) while attached to pole
+    const currentTheme = themeManager.getCurrentTheme();
+    const cutsceneUfoTexture = currentTheme.name === 'classic' ? 'ufo' : themeManager.getCurrentAssetKey('ufo_frame02');
+    const ufoSprite = this.add.sprite(dimensions.width / 2, spikeStartY - ufoOffsetFromSpikeBase, cutsceneUfoTexture);
+    ufoSprite.setDepth(100);
+
+    // Store references for later steps
+    this.add.existing({ spikeSprite, ufoSprite } as any);
+
+    // Rise slowly - 6 seconds, pure vertical (go higher to compensate for lower start)
+    const riseDistance = dimensions.height * 0.65 + 400; // Original distance + compensation for lower start
+
+
+    this.tweens.add({
+      targets: [spikeSprite, ufoSprite],
+      y: `-=${riseDistance}`,
+      duration: 6000,
+      ease: 'Power1.easeOut',
+      onComplete: () => {
+        console.log('🐦 Step 1.5: Seagull lands on i360 before UFO detaches');
+        this.step6_BackgroundFadeIn(dimensions, []);
+        this.step1_5_SeagullLands(spikeSprite, ufoSprite, dimensions);
+      }
+    });
+
+    // Gentle camera shake during rise
+    this.cameras.main.shake(4000, 0.003);
+  }
+
+  step1_5_SeagullLands(spikeSprite: Phaser.GameObjects.Sprite, ufoSprite: Phaser.GameObjects.Sprite, dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🐦 Step 1.5: Seagull flies in and lands on i360');
+
+    const seagullType = themeManager.getCurrentAssetKey('alien1_frame01');
+    const seagullAnimKey = themeManager.getCurrentAssetKey('alien1_anim');
+    // Pause for dramatic effect
+    this.time.delayedCall(500, () => {
+      // Create seagull flying in from the left
+      let seagullSprite: Phaser.GameObjects.Sprite;
+      if (this.textures.exists(seagullType)) {
+        seagullSprite = this.add.sprite(-100, spikeSprite.y - 100, 'alien1_frame01');
+        // Start with animation while flying
+        if (this.anims.exists(seagullAnimKey)) {
+          seagullSprite.play(seagullAnimKey);
+        }
+      } else {
+        // Fallback to classic sprite
+        seagullSprite = this.add.sprite(-100, spikeSprite.y - 100, 'invader_green_1');
+      }
+
+      seagullSprite.setDepth(150);
+
+      // Seagull flies to the top of the spike
+      this.tweens.add({
+        targets: seagullSprite,
+        x: spikeSprite.x + 20, // Slightly offset from center
+        y: spikeSprite.y - 210, // Land higher up on spike, above UFO
+        duration: 1000,
+        ease: 'Power2.easeOut',
+        onComplete: () => {
+          console.log('🐦 Seagull landed on i360, switching to static frame');
+
+          const seagull2Type = themeManager.getCurrentAssetKey('alien1_frame02');
+          const seagull2AnimKey = themeManager.getCurrentAssetKey('alien2_anim');
+
+          // Switch to frame 2 (static, straight-on view) when landed
+          if (this.textures.exists(seagull2Type)) {
+            seagullSprite.setTexture(seagull2Type);
+            seagullSprite.stop(); // Stop animation
+          }
+
+          // Brief pause while seagull sits on spike
+          this.time.delayedCall(800, () => {
+            console.log('🚁 Step 2: UFO detaching - seagull flies away');
+
+            // Seagull flies away as UFO detaches
+            if (this.anims.exists(seagullAnimKey)) {
+              seagullSprite.play(seagullAnimKey); // Resume animation
+            }
+
+            this.tweens.add({
+              targets: seagullSprite,
+              x: dimensions.width + 100,
+              y: spikeSprite.y - 150,
+              duration: 1200,
+              ease: 'Power2.easeIn',
+              onComplete: () => seagullSprite.destroy()
+            });
+
+            // Start UFO detachment simultaneously
+            this.step2_UFODetachment(spikeSprite, ufoSprite, dimensions);
+          });
+        }
+      });
+    });
+  }
+
+  step2_UFODetachment(spikeSprite: Phaser.GameObjects.Sprite, ufoSprite: Phaser.GameObjects.Sprite, dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('✈️ Step 2: UFO detaching and positioning for attack');
+
+    // Switch UFO to animation and detach
+    if (this.anims.exists('ufo_anim')) {
+      ufoSprite.play('ufo_anim');
+      console.log('🛸 Started UFO animation');
+    }
+
+    // PHASE 1: UFO travels straight up the pole, slow then fast
+    console.log('🚀 UFO takeoff: traveling straight up the pole');
+
+    // Add dramatic screen shake and UFO shake as takeoff begins
+    console.log('📳 Starting takeoff screen shake and UFO vibration');
+    this.cameras.main.shake(2000, 0.015); // Screen shake during takeoff
+
+    // UFO shake/vibration before takeoff (engine powering up)
+    this.tweens.add({
+      targets: ufoSprite,
+      x: ufoSprite.x + 3,
+      duration: 50,
+      yoyo: true,
+      repeat: 20, // Shake for 1 second total
+      ease: 'Power2.easeInOut'
+    });
+
+    const poleTopY = 50; // High above the screen
+      // Play explosion sound when UFO detaches dramatically
+      try {
+        getAudioManager().ufoDestroy(); // Use explosion sound
+      } catch (e) {
+        console.warn('AudioManager not available for UFO detach sound');
+      }
+    // Delay the actual takeoff slightly to let the shake build up
+    this.time.delayedCall(1000, () => {
+      this.tweens.add({
+        targets: ufoSprite,
+        y: poleTopY,
+        duration: 2000,
+        ease: 'Power3.easeIn', // Start slow, speed up dramatically
+        onComplete: () => {
+          console.log('💥 UFO popped off the top! Now retracting pole and flying around...');
+
+
+
+          // NOW retract the pole after UFO is clear
+          console.log('🏗️ Retracting i360 spike after UFO departure');
+          this.tweens.add({
+            targets: spikeSprite,
+            y: dimensions.height + 800, // Go much further down (was +400)
+            duration: 4000, // Slower retraction
+            ease: 'Power2.easeIn',
+            onComplete: () => spikeSprite.destroy()
+          });
+
+        // PHASE 2: UFO flies in a looping pattern around the screen
+        console.log('🔄 UFO flying in loops around the screen');
+
+        /*// Start looping dundun sound for UFO flying sequence
+        let dundunSound: Phaser.Sound.BaseSound | null = null;
+        try {
+          if (this.sound.get('dundun')) {
+            dundunSound = this.sound.add('dundun', {
+              volume: getAudioManager().getConfig().sfxVolume * 0.6,
+              loop: true
+            });
+            dundunSound.play();
+            console.log('🎵 Started looping dundun sound for UFO flying');
+          }
+        } catch (e) {
+          console.warn('Could not start dundun sound:', e);
+        }*/ 
+
+
+        // Define the looping path points around the screen perimeter
+        const loopPath = [
+          { x: dimensions.width * 0.8, y: 100 },     // Top right
+          { x: dimensions.width - 50, y: dimensions.height * 0.3 }, // Right side
+          { x: dimensions.width * 0.8, y: dimensions.height * 0.6 }, // Bottom right
+          { x: dimensions.width * 0.5, y: dimensions.height * 0.7 }, // Bottom center
+          { x: dimensions.width * 0.2, y: dimensions.height * 0.6 }, // Bottom left
+          { x: 50, y: dimensions.height * 0.3 },     // Left side
+          { x: dimensions.width * 0.2, y: 100 },     // Top left
+          { x: dimensions.width * 0.5, y: 80 }       // Top center
+        ];
+
+        // Create a chain of tweens for the looping motion
+        let currentTween = 0;
+
+
+        this.cutsceneReadyText = this.add.text(dimensions.width / 2, 180, 'It\'s a UFO!!!', {
+          fontSize: '24px',
+          color: '#00ff00',
+          fontFamily: 'monospace'
+        }).setOrigin(0.5).setDepth(1000);
+    
+        this.time.delayedCall(2500, () => {
+          if (this.cutsceneReadyText) {
+            this.cutsceneReadyText.destroy();
+            this.cutsceneReadyText = undefined;
+          }
+        });
+    
+        const createNextTween = () => {
+          if (currentTween < loopPath.length) {
+            const targetPoint = loopPath[currentTween];
+
+            this.tweens.add({
+              targets: ufoSprite,
+              x: targetPoint.x,
+              y: targetPoint.y,
+              duration: 800,
+              ease: 'Power2.easeInOut',
+              onComplete: () => {
+                currentTween++;
+                if (currentTween < loopPath.length) {
+                  createNextTween();
+                } else {
+                  // Complete the loop and move to attack position
+                  console.log('🎯 UFO moving to final attack position');
+                  this.tweens.add({
+                    targets: ufoSprite,
+                    x: dimensions.width * 0.8,
+                    y: 100,
+                    duration: 1000,
+                    ease: 'Power2.easeInOut',
+                    onComplete: () => {
+                      console.log('🔫 Step 3: UFO shooting lasers at player');
+                      this.step3_UFOLaserAttack(ufoSprite, dimensions);
+                    }
+                  });
+                }
+              }
+            });
+          }
+        };
+
+        // Start the looping sequence
+        createNextTween();
+        }
+      });
+    });
+  }
+
+  step3_UFOLaserAttack(ufoSprite: Phaser.GameObjects.Sprite, dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('⚡ Step 3: UFO shooting lasers at player');
+
+    // Create laser effects shooting at player position
+    const playerX = this.player.x;
+    const playerY = this.player.y;
+
+    for (let i = 0; i < 3; i++) {
+      this.time.delayedCall(i * 500, () => {
+        // Play alien shoot sound for cutscene laser
+        try {
+          getAudioManager().alienShoot();
+          console.log(`🔊 Playing alien_shoot sound for cutscene laser ${i + 1}`);
+        } catch (e) {
+          console.warn('Could not play alien_shoot sound:', e);
+        }
+
+        const hitX = playerX + (Math.random() - 0.5) * 100;
+        const hitY = playerY;
+
+        // Create thinner laser beam
+        const laser = this.add.graphics();
+        laser.lineStyle(2, 0xff0000, 0.8); // Thinner (2px) and slightly transparent
+        laser.beginPath();
+        laser.moveTo(ufoSprite.x, ufoSprite.y);
+        laser.lineTo(hitX, hitY);
+        laser.strokePath();
+        laser.setDepth(200);
+
+        // Create sparks at impact point
+        this.createLaserSparks(hitX, hitY);
+
+        // Flash effect
+        this.cameras.main.flash(200, 255, 100, 100);
+
+        // Remove laser after short time
+        this.time.delayedCall(300, () => laser.destroy());
+      });
+    }
+
+    // After laser attacks, UFO moves offscreen and seagulls arrive
+    this.time.delayedCall(2000, () => {
+      console.log('🛸 UFO moving offscreen after attack');
+
+      // Stop dundun sound when UFO sequence ends
+      /*if (dundunSound && dundunSound.isPlaying) {
+        dundunSound.stop();
+        console.log('🔇 Stopped dundun sound - UFO sequence ending');
+      }*/
+
+      this.tweens.add({
+        targets: ufoSprite,
+        x: dimensions.width + 200, // Move right offscreen
+        y: 50,
+        duration: 1500,
+        ease: 'Power2.easeIn',
+        onComplete: () => {
+          ufoSprite.destroy();
+          console.log('🐦 Step 4: Seagulls sweeping into formation');
+          this.step4_SeagullFormations(dimensions);
+        }
+      });
+    });
+  }
+
+  createLaserSparks(x: number, y: number) {
+    // Create multiple spark particles at laser impact point
+    for (let i = 0; i < 6; i++) {
+      const spark = this.add.graphics();
+      spark.fillStyle(0xffff00); // Yellow sparks
+      spark.fillCircle(0, 0, 2);
+      spark.x = x + (Math.random() - 0.5) * 20;
+      spark.y = y + (Math.random() - 0.5) * 20;
+      spark.setDepth(250);
+
+      // Animate sparks flying away
+      this.tweens.add({
+        targets: spark,
+        x: spark.x + (Math.random() - 0.5) * 60,
+        y: spark.y + (Math.random() - 0.5) * 60,
+        alpha: 0,
+        duration: 400,
+        ease: 'Power2.easeOut',
+        onComplete: () => spark.destroy()
+      });
+    }
+  }
+
+  step4_SeagullFormations(dimensions: ReturnType<typeof getGameDimensions>) {
+    console.log('🌊 Step 4: Seagulls sweeping in from both sides');
+
+    // Use the existing seagull formation code but don't destroy sprites
+    const formation = getInvaderFormation(dimensions);
+    const tempSeagulls: Phaser.GameObjects.Sprite[] = [];
+
+    // Create seagulls for bottom 5 rows (rows 5-9)
+    for (let row = 5; row < 10; row++) {
+      for (let col = 0; col < formation.cols; col++) {
+        const finalX = (dimensions.width - (formation.cols * formation.spacing)) / 2 + (col * formation.spacing);
+        const finalY = formation.startY + (row * 41);
+
+        // Start from alternating sides
+        const startX = col % 2 === 0 ? -100 : dimensions.width + 100;
+        const startY = finalY - 200;
+
+        // Choose theme-aware sprite (seagulls are alien1 type in Brighton theme)
+        let spriteKey = themeManager.getCurrentAssetKey('alien1_frame01');
+        let spriteAnimKey = themeManager.getCurrentAssetKey('alien1_anim');
+        // Fallback to classic if themed asset doesn't exist
+        if (!this.textures.exists(spriteKey)) {
+          if (this.textures.exists('invader_green_1')) {
+            spriteKey = 'invader_green_1';
+            spriteAnimKey = 'invader_green_anim';
+          } else {
+            spriteKey = 'alien1_1'; // Ultimate fallback
+            spriteAnimKey = 'invader_green_anim';
+          }
+        }
+
+        const seagull = this.add.sprite(startX, startY, spriteKey);
+        if (this.anims.exists(spriteAnimKey)) {
+          seagull.play(spriteAnimKey);
+        }
+        tempSeagulls.push(seagull);
+
+        // Sweep to final position
+        this.tweens.add({
+          targets: seagull,
+          x: finalX,
+          y: finalY,
+          duration: 1500,
+          delay: col * 100,
+          ease: 'Power2.easeOut'
+        });
+      }
+    }
+
+    // After seagulls are in position, show barriers
+    this.time.delayedCall(2000, () => {
+      console.log('🛡️ Step 5: Brighton barriers appearing');
+      this.step5_BarriersAppear(dimensions, tempSeagulls);
+    });
+  }
+
+  step5_BarriersAppear(dimensions: ReturnType<typeof getGameDimensions>, seagulls: Phaser.GameObjects.Sprite[]) {
+    console.log('🏰 Step 5: Brighton landmark barriers materializing');
+
+    // Clear existing barriers
+    this.barriers.clear(true, true);
+
+    // Create Brighton barriers with materialization effect
+    const barrierCount = 4;
+    const barrierWidth = 120;
+    const spacing = (dimensions.width - (barrierCount * barrierWidth)) / (barrierCount + 1);
+    const barrierY = dimensions.height - 190;
+
+    for (let i = 0; i < barrierCount; i++) {
+      const barrierX = spacing + (i * (barrierWidth + spacing)) + barrierWidth / 2; // Center the barrier sprite
+      const barrierKey = themeManager.getCurrentAssetKey(`barrier${i + 1}_intact`);
+      const barrierAnimKey = themeManager.getCurrentAssetKey('barrier_anim');
+
+      let barrier: Phaser.Physics.Arcade.Sprite;
+
+      if (this.textures.exists(barrierKey)) {
+        barrier = this.physics.add.sprite(barrierX, barrierY, barrierKey);
+        if (this.anims.exists(barrierAnimKey)) {
+          barrier.play(barrierAnimKey);
+        }
+      } else {
+        // Fallback to classic barrier blocks
+        barrier = this.physics.add.sprite(barrierX, barrierY, 'barrier_block');
+        barrier.setScale(15, 10); // Make it barrier-sized
+      }
+
+      barrier.setData('health', 1000);
+      barrier.setData('barrierIndex', i);
+      barrier.body!.setImmovable(true);
+      this.barriers.add(barrier);
+
+      // Materialization effect - start invisible and fade in
+      barrier.setAlpha(0);
+      this.tweens.add({
+        targets: barrier,
+        alpha: 1,
+        duration: 800,
+        delay: i * 200,
+        ease: 'Power2.easeOut'
+      });
+    }
+
+    // After barriers appear, fade in background
+    this.time.delayedCall(1500, () => {
+      console.log('🌅 Step 6: Brighton background fading in');
+     //this.step6_BackgroundFadeIn(dimensions, seagulls);
+      this.step7_AliensDropIn(dimensions, seagulls);
+    });
+  }
+
+  step6_BackgroundFadeIn(dimensions: ReturnType<typeof getGameDimensions>, seagulls: Phaser.GameObjects.Sprite[]) {
+    console.log('🎨 Step 6: Brighton background fading in');
+
+    // Add themed background if it exists
+    const backgroundKey = themeManager.getCurrentAssetKey('background');
+    if (this.textures.exists(backgroundKey)) {
+      const background = this.add.image(dimensions.width / 2, dimensions.height / 2, backgroundKey);
+      const scaleX = dimensions.width / background.width;
+      const scaleY = dimensions.height / background.height;
+      const scale = Math.max(scaleX, scaleY);
+      background.setScale(scale);
+      background.setDepth(-1000);
+      background.setAlpha(0);
+
+      // Fade in background
+      this.tweens.add({
+        targets: background,
+        alpha: 1,
+        duration: 2000,
+        ease: 'Power2.easeOut'
+      });
+    }
+
+    // After background fades in, drop in other aliens
+    this.time.delayedCall(1000, () => {
+      console.log('👽 Step 7: Other aliens dropping in from top');
+     
+    });
+
+    this.cutsceneReadyText = this.add.text(dimensions.width / 2, 180, 'Brighton i360\r\ninnocent tourist attraction.... or is it?', {
+      fontSize: '24px',
+      color: '#00ff00',
+      fontFamily: 'monospace',
+      align: 'center'
+    }).setOrigin(0.5).setDepth(1000);
+
+    this.time.delayedCall(2500, () => {
+      if (this.cutsceneReadyText) {
+        this.cutsceneReadyText.destroy();
+        this.cutsceneReadyText = undefined;
+      }
+    });
+
+  }
+
+  step7_AliensDropIn(dimensions: ReturnType<typeof getGameDimensions>, seagulls: Phaser.GameObjects.Sprite[]) {
+    console.log('🎯 Step 7: Traffic wardens and tourists dropping in');
+
+    const formation = getInvaderFormation(dimensions);
+    const tempAliens: Phaser.GameObjects.Sprite[] = [];
+
+    // Create aliens for top/middle rows (2 taxi + 3 traffic warden = 5 rows total)
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < formation.cols; col++) {
+        const finalX = (dimensions.width - (formation.cols * formation.spacing)) / 2 + (col * formation.spacing);
+        const finalY = formation.startY + (row * 41);
+
+        // Choose alien type based on row - match createInvaders logic with theme awareness
+        let alienType: string;
+        let alienAnimKey: string | null = "";
+        if (row <= 1) {
+          // Top 2 rows - Brighton taxis (alien2)
+          alienAnimKey = themeManager.getCurrentAssetKey('alien2_anim');
+          alienType = themeManager.getCurrentAssetKey('alien2_frame01');
+
+          if (!this.textures.exists(alienType)) {
+            alienType = this.textures.exists('invader_green_1') ? 'invader_green_1' : 'alien2_frame01';
+          }
+        } else {
+          // Middle 3 rows (2-4) - Brighton traffic wardens (alien3)
+          alienAnimKey = themeManager.getCurrentAssetKey('alien3_anim');
+          alienType = themeManager.getCurrentAssetKey('alien3_frame01');
+          if (!this.textures.exists(alienType)) {
+            alienType = this.textures.exists('invader_blue_1') ? 'invader_blue_1' : 'invader_green_1';
+          }
+        }
+
+        const alien = this.add.sprite(finalX, -100, alienType);
+        if (this.anims.exists(alienAnimKey)) {
+          alien.play(alienAnimKey);
+        }
+        tempAliens.push(alien);
+
+        // Drop down with bounce
+        this.tweens.add({
+          targets: alien,
+          y: finalY,
+          duration: 1000,
+          delay: row * 200 + col * 50,
+          ease: 'Bounce.easeOut'
+        });
+      }
+    }
+
+    // After all aliens are in place, finish cutscene
+    this.time.delayedCall(3000, () => {
+      console.log('🎬 All cutscene phases complete, finishing');
+      this.finishI360CutsceneComplete([...seagulls, ...tempAliens]);
+    });
+  }
+
+  finishI360CutsceneComplete(tempAliens: Phaser.GameObjects.Sprite[]) {
+    console.log('✅ i360 cutscene complete, transitioning to themed gameplay');
+
+    // Spike already retracted during UFO detachment - no need to retract again
+
+    // Destroy temporary sprites
+    tempAliens.forEach(alien => alien.destroy());
+
+    // Create real game invaders for themed gameplay
+    this.createInvaders();
+
+    // Start wave music after cutscene completion
+    try {
+      console.log(`🎵 Starting wave ${this.wave} music after cutscene completion`);
+      getAudioManager().playWaveMusic(this.wave);
+    } catch (e) {
+      console.warn('AudioManager not available for post-cutscene wave music');
+    }
+
+    // End cutscene mode
+    this.cutsceneActive = false;
+    this.gameStarted = true;
+    this.waveTransitionInProgress = false;
+
+    // Show brief ready message
+    const dimensions = getGameDimensions();
+    const readyText = this.add.text(dimensions.width / 2, dimensions.height / 2, 'BRIGHTON INVASION!', {
+      fontSize: '36px',
+      color: '#00ff00',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5).setDepth(1000);
+
+    this.tweens.add({
+      targets: readyText,
+      alpha: 0,
+      duration: 2000,
+      onComplete: () => readyText.destroy()
+    });
+  }
+
 
   showWaveCutscene(isInitialWave: boolean = false) {
     // Clear any existing cutscene text first
@@ -1159,7 +3604,15 @@ export class GameScene extends Phaser.Scene {
       }
       
       this.createInvaders();
-      
+
+      // Start wave music after cutscene
+      try {
+        console.log('🎵 Playing wave music for wave', this.wave);
+        getAudioManager().playWaveMusic(this.wave);
+      } catch (e) {
+        // Audio manager not ready yet - ignore
+      }
+
       // Reset the wave transition flags
       this.waveTransitionInProgress = false;
       this.cutsceneActive = false; // Re-enable firing
@@ -1169,9 +3622,27 @@ export class GameScene extends Phaser.Scene {
 
   gameOver() {
     console.log('Game Over! Score:', this.score);
-    // Fade out gameplay
-    this.cameras.main.fade(500, 0, 0, 0);
-    this.time.delayedCall(500, () => {
+
+    // Play game over sound
+    try {
+      getAudioManager().gameOver();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Stop player movement immediately
+    this.player.setVelocityX(0);
+    this.gameStarted = false; // Disable all game controls
+
+    // Create ultimate death explosion at player position
+    this.createUltimatePlayerDeathExplosion(this.player.x, this.player.y);
+
+    // Delay the fade to let the explosion play
+    this.time.delayedCall(800, () => {
+      // Fade out gameplay
+      this.cameras.main.fade(500, 0, 0, 0);
+    });
+    this.time.delayedCall(1300, () => { // Delayed by explosion duration (800) + fade (500)
       this.cameras.main.resetFX();
       const centerX = this.cameras.main.centerX;
       const centerY = this.cameras.main.centerY;
@@ -1196,21 +3667,157 @@ export class GameScene extends Phaser.Scene {
         strokeThickness: 4
       }).setOrigin(0.5);*/
       // Show for 2s, then go to Results
+      this.destroy();
       this.time.delayedCall(2000, () => this.scene.start('Results', { score: this.score }));
     });
   }
 
   createExplosion(x: number, y: number) {
-    const explosion = this.add.sprite(x, y, 'explosion_1');
+    // Use themed explosion sprite
+    const explosionKey = themeManager.getCurrentAssetKey('explosion_1');
+    const explosion = this.add.sprite(x, y, explosionKey);
     this.explosions.add(explosion);
-    
-    // Play explosion animation
-    explosion.play('explosion_anim');
-    
+
+    // Play themed explosion animation
+    const animKey = themeManager.getCurrentAssetKey('explosion_anim');
+    if (this.anims.exists(animKey)) {
+      explosion.play(animKey);
+    }
+
     // Remove explosion when animation completes
     explosion.on('animationcomplete', () => {
       explosion.destroy();
     });
+  }
+
+  createMassivePlayerExplosion(x: number, y: number) {
+    const currentTheme = themeManager.getCurrentTheme();
+
+    // Only create massive explosion for Brighton theme, use regular for classic
+    if (currentTheme.name === 'classic') {
+      this.createExplosion(x, y);
+      return;
+    }
+
+    console.log('💥 Creating massive Brighton player death explosion!');
+
+    // Multiple large explosions at different scales and positions
+    for (let i = 0; i < 5; i++) {
+      const offsetX = (Math.random() - 0.5) * 80; // Random spread
+      const offsetY = (Math.random() - 0.5) * 80;
+      const delay = i * 100; // Staggered timing
+
+      this.time.delayedCall(delay, () => {
+        const explosion = this.add.sprite(x + offsetX, y + offsetY, 'explosion_1');
+        this.explosions.add(explosion);
+
+        // Make explosions much larger
+        explosion.setScale(2 + Math.random() * 1.5); // Scale 2-3.5x
+        explosion.setAlpha(0.8 + Math.random() * 0.2); // Slight transparency variation
+
+        // Play explosion animation
+        explosion.play('explosion_anim');
+
+        // Remove explosion when animation completes
+        explosion.on('animationcomplete', () => {
+          explosion.destroy();
+        });
+      });
+    }
+
+    // Screen shake effect
+    this.cameras.main.shake(800, 0.02);
+
+    // Bright flash effect
+    this.cameras.main.flash(300, 255, 100, 50, true); // Orange flash
+
+    // Create particle burst effect
+    for (let i = 0; i < 15; i++) {
+      const particle = this.add.circle(x, y, 3, 0xff4400);
+      particle.setAlpha(0.8);
+
+      const angle = (i / 15) * Math.PI * 2;
+      const speed = 150 + Math.random() * 100;
+
+      this.tweens.add({
+        targets: particle,
+        x: x + Math.cos(angle) * speed,
+        y: y + Math.sin(angle) * speed,
+        alpha: 0,
+        scale: 0.1,
+        duration: 800 + Math.random() * 400,
+        ease: 'Power2.easeOut',
+        onComplete: () => particle.destroy()
+      });
+    }
+  }
+
+  createUltimatePlayerDeathExplosion(x: number, y: number) {
+    console.log('💀💥 ULTIMATE PLAYER DEATH EXPLOSION!');
+
+    // Create the most massive explosion when player completely dies
+    const currentTheme = themeManager.getCurrentTheme();
+
+    // For classic theme, just do multiple regular explosions
+    if (currentTheme.name === 'classic') {
+      for (let i = 0; i < 3; i++) {
+        this.time.delayedCall(i * 150, () => {
+          this.createExplosion(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60);
+        });
+      }
+      return;
+    }
+
+    // Brighton theme: MAXIMUM CARNAGE
+    // 10 massive explosions with enormous scale
+    for (let i = 0; i < 10; i++) {
+      const offsetX = (Math.random() - 0.5) * 120; // Even bigger spread
+      const offsetY = (Math.random() - 0.5) * 120;
+      const delay = i * 80; // Faster succession
+
+      this.time.delayedCall(delay, () => {
+        const explosion = this.add.sprite(x + offsetX, y + offsetY, 'explosion_1');
+        this.explosions.add(explosion);
+
+        // MASSIVE scale - 3-5x size
+        explosion.setScale(3 + Math.random() * 2);
+        explosion.setAlpha(0.7 + Math.random() * 0.3);
+
+        explosion.play('explosion_anim');
+        explosion.on('animationcomplete', () => {
+          explosion.destroy();
+        });
+      });
+    }
+
+    // INTENSE screen shake
+    this.cameras.main.shake(1500, 0.04);
+
+    // Multiple flash effects
+    this.cameras.main.flash(200, 255, 255, 255, true); // White flash
+    this.time.delayedCall(300, () => {
+      this.cameras.main.flash(400, 255, 50, 0, true); // Orange flash
+    });
+
+    // HUGE particle burst
+    for (let i = 0; i < 25; i++) {
+      const particle = this.add.circle(x, y, 4, 0xff0000);
+      particle.setAlpha(0.9);
+
+      const angle = (i / 25) * Math.PI * 2;
+      const speed = 200 + Math.random() * 150;
+
+      this.tweens.add({
+        targets: particle,
+        x: x + Math.cos(angle) * speed,
+        y: y + Math.sin(angle) * speed,
+        alpha: 0,
+        scale: 0.1,
+        duration: 1000 + Math.random() * 500,
+        ease: 'Power2.easeOut',
+        onComplete: () => particle.destroy()
+      });
+    }
   }
 
   handleUFOs() {
@@ -1224,7 +3831,52 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  handleFlyingCharacters() {
+    const currentTime = this.time.now;
+
+    // Initialize lastFlyingCharacterSpawn if not set (prevents immediate spawn at game start)
+    if (this.lastFlyingCharacterSpawn === 0) {
+      this.lastFlyingCharacterSpawn = currentTime;
+      console.log(`🐦 Flying character timer initialized at ${currentTime}ms`);
+      return;
+    }
+
+    // Only spawn flying characters after some regular gameplay has occurred
+    // Wait for at least 15 seconds in this scene AND at least some aliens destroyed
+    const minimumSceneTime = 15000; // 15 seconds in current scene
+    const minAliensDestroyed = 3; // At least 3 aliens destroyed
+
+    if (currentTime < minimumSceneTime) {
+      return; // Too early in this scene
+    }
+
+    // Check if we've destroyed enough aliens (simple heuristic)
+    const currentAlienCount = this.invaders.children.size;
+    const startingAlienCount = GAME_MECHANICS.wave.baseInvaderCount.rows * GAME_MECHANICS.wave.baseInvaderCount.cols;
+    const aliensDestroyed = startingAlienCount - currentAlienCount;
+
+    if (aliensDestroyed < minAliensDestroyed) {
+      return; // Not enough action yet
+    }
+
+    // Flying characters spawn every 25 seconds after conditions met
+    const flyingCharacterSpawnDelay = 25000; // 25 seconds between spawns
+
+    // Spawn flying character if enough time has passed
+    if (currentTime - this.lastFlyingCharacterSpawn > flyingCharacterSpawnDelay) {
+      console.log(`🐦 Flying character conditions met: scene time ${currentTime}ms, aliens destroyed ${aliensDestroyed}`);
+      this.spawnFlyingCharacter();
+      this.lastFlyingCharacterSpawn = currentTime;
+    }
+  }
+
   spawnUFO() {
+    // Don't spawn UFOs during cutscene
+    if (this.cutsceneActive) {
+      console.log('🎬 Skipping UFO spawn - cutscene in progress');
+      return;
+    }
+
     console.log('🛸 Spawning UFO... (60% chance to drop weapon when destroyed)');
     const dimensions = getGameDimensions();
     const side = Math.random() < 0.5 ? 'left' : 'right';
@@ -1239,13 +3891,39 @@ export class GameScene extends Phaser.Scene {
       velocityX = -80; // Move left at reasonable speed
     }
     
-    const ufo = this.physics.add.sprite(startX, height, 'ufo');
+    // Theme-aware UFO sprite selection using new generic lookup
+    const currentTheme = themeManager.getCurrentTheme();
+    let ufoTexture: string;
+    let ufoAnimKey: string | null;
+
+    if (currentTheme.name === 'classic') {
+      ufoTexture = 'ufo'; // Classic uses simple 'ufo' key
+      ufoAnimKey = null; // Classic UFO doesn't animate (single sprite)
+    } else {
+      ufoTexture = themeManager.getCurrentAssetKey('ufo_frame01');
+      ufoAnimKey = themeManager.getCurrentAssetKey('ufo_anim');
+    }
+
+    console.log(`🛸 Creating UFO with texture: ${ufoTexture}, animation: ${ufoAnimKey}`);
+
+    const ufo = this.physics.add.sprite(startX, height, ufoTexture);
     this.ufos.add(ufo); // Add to group first
-    
+
+    // Start Brighton i360 animation if available
+    if (ufoAnimKey && this.anims.exists(ufoAnimKey)) {
+      ufo.play(ufoAnimKey);
+    }
+
     ufo.setData('hasDroppedBomb', false);
-    ufo.setScale(2); // Make it bigger and more visible
+
+    // Theme-aware scaling - match cutscene UFO size
+    if (currentTheme.name === 'classic') {
+      ufo.setScale(2); // Classic UFO (48x24) needs to be bigger
+    } else {
+      ufo.setScale(1); // Themed UFOs (160x80) use natural size to match cutscene
+    }
+
     ufo.setDepth(100); // Ensure it's on top
-    // UFO sprite now has proper magenta body with green lights
     
     // Set velocity after adding to group and configuring sprite
     if (ufo.body) {
@@ -1255,37 +3933,211 @@ export class GameScene extends Phaser.Scene {
     }
     
     
-    // Schedule bomb drop at random point during flight
-    const dropTime = 2000 + Math.random() * 3000; // 2-5 seconds after spawn
-    this.time.delayedCall(dropTime, () => {
+    // Schedule attack at random point during flight
+    const attackTime = 2000 + Math.random() * 3000; // 2-5 seconds after spawn
+    this.time.delayedCall(attackTime, () => {
       if (ufo.active && !ufo.getData('hasDroppedBomb')) {
-        this.dropUFOBomb(ufo.x, ufo.y);
+        if (currentTheme.name === 'brighton') {
+          // Brighton theme: Fire targeted laser shots
+          this.fireUFOLasers(ufo);
+        } else {
+          // Classic theme: Drop bomb
+          this.dropUFOBomb(ufo.x, ufo.y);
+        }
         ufo.setData('hasDroppedBomb', true);
       }
     });
   }
 
+  spawnFlyingCharacter() {
+    // Don't spawn during cutscenes
+    if (this.cutsceneActive) {
+      console.log('🎬 Skipping flying character spawn - cutscene in progress');
+      return;
+    }
+
+    console.log('🐦 Spawning flying character... (always drops weapon when shot)');
+    const dimensions = getGameDimensions();
+    const side = Math.random() < 0.5 ? 'left' : 'right';
+
+    // Fly under the aliens, around middle-low area of screen
+    const height = dimensions.height * 0.4 + Math.random() * dimensions.height * 0.2; // 40-60% down screen
+
+    let startX, velocityX;
+    if (side === 'left') {
+      startX = -50; // Start just off-screen left
+      velocityX = 120; // Slightly faster than UFOs
+    } else {
+      startX = dimensions.width + 50; // Start just off-screen right
+      velocityX = -120; // Move left at faster speed
+    }
+
+    // For classic theme, use invader sprite as flying character
+    // (User said they'll think about the image, so using placeholder for now)
+    const currentTheme = themeManager.getCurrentTheme();
+    let characterTexture = 'invader_green_1'; // Default to green invader for classic
+    let characterAnimKey = null;
+
+    // In the future, could use Brighton-specific sprites
+    if (currentTheme.name === 'brighton' && this.textures.exists('alien1_frame01')) {
+      characterTexture = 'alien1_frame01';
+      characterAnimKey = 'alien1_anim';
+    }
+
+    console.log(`🎨 Creating flying character: texture=${characterTexture}, position=(${startX}, ${height}), theme=${currentTheme.name}`);
+
+    const character = this.physics.add.sprite(startX, height, characterTexture);
+    console.log(`✅ Sprite created: ${character ? 'SUCCESS' : 'FAILED'}, texture exists: ${this.textures.exists(characterTexture)}`);
+
+    this.flyingCharacters.add(character);
+    console.log(`📦 Added to flyingCharacters group. Group size: ${this.flyingCharacters.children.size}`);
+
+    // Start animation if available
+    if (characterAnimKey && this.anims.exists(characterAnimKey)) {
+      character.play(characterAnimKey);
+      console.log(`🎬 Started animation: ${characterAnimKey}`);
+    }
+
+    // Scale down slightly to differentiate from main aliens
+    character.setScale(0.8);
+    character.setTint(0xffff88); // Yellow tint to indicate it's special
+    character.setDepth(100); // Make sure it's visible above other sprites
+    console.log(`🎯 Applied styling: scale=0.8, tint=yellow, depth=100`)
+
+    // Set up circular movement at screen center
+    const centerX = dimensions.width / 2;
+    const centerY = height;
+    character.setData('isCircular', true);
+    character.setData('originalX', centerX);
+    character.setData('originalY', centerY);
+    character.setData('circleRadius', 80 + Math.random() * 120); // Large random radius 80-200px
+    character.setData('circleSpeed', 1.0 + Math.random() * 1.5); // Random speed 1.0-2.5
+    character.setData('circlePhase', Math.random() * Math.PI * 2); // Random starting phase
+    character.setData('spawnTime', this.time.now); // Track spawn time for drift and despawn
+
+    // Position at starting point of circle
+    const startPhase = character.getData('circlePhase');
+    const radius = character.getData('circleRadius');
+    character.x = centerX + Math.cos(startPhase) * radius;
+    character.y = centerY + Math.sin(startPhase) * radius * 0.5; // Elliptical
+
+    console.log(`🔄 Flying character spawned with circular movement - radius ${radius.toFixed(0)}px, center (${centerX}, ${centerY})`);
+  }
+
   dropUFOBomb(x: number, y: number) {
     const bomb = this.physics.add.sprite(x, y + 20, 'ufo_bomb');
     this.ufoBombs.add(bomb); // Add to group first
-    
+
     // Set velocity after adding to group
     if (bomb.body) {
       bomb.body.setVelocityY(150); // Slower than regular bullets
     }
-    
+
     bomb.setScale(1.5); // Make bomb more visible
     bomb.setTint(0x00ff00); // Green tint
   }
 
+  fireUFOLasers(ufo: Phaser.Physics.Arcade.Sprite) {
+    console.log('🔫 Brighton UFO firing targeted laser shots');
+
+    const playerX = this.player.x;
+    const playerY = this.player.y;
+
+    // Fire three targeted laser shots with slight spread
+    for (let i = 0; i < 3; i++) {
+      this.time.delayedCall(i * 300, () => {
+        if (ufo.active) {
+          // Play alien shoot sound for laser firing
+          try {
+            getAudioManager().alienShoot();
+            console.log(`🔊 Playing alien_shoot sound for UFO laser ${i + 1}`);
+          } catch (e) {
+            console.warn('Could not play alien_shoot sound:', e);
+          }
+
+          // Calculate target position with slight randomization for each shot
+          const spread = 40; // pixels of spread
+          const targetX = playerX + (Math.random() - 0.5) * spread;
+          const targetY = playerY + (Math.random() - 0.5) * spread;
+
+          // Create laser beam as a graphics object
+          const angle = Phaser.Math.Angle.Between(ufo.x, ufo.y, targetX, targetY);
+          const laserLength = 30; // Length of the laser beam
+
+          // Create laser graphics
+          const laser = this.add.graphics();
+          laser.lineStyle(3, 0xff4444, 0.9); // Thick red line
+          laser.beginPath();
+          laser.moveTo(0, -laserLength / 2);
+          laser.lineTo(0, laserLength / 2);
+          laser.strokePath();
+
+          // Position and rotate laser
+          laser.x = ufo.x;
+          laser.y = ufo.y + 20;
+          laser.rotation = angle + Math.PI / 2;
+
+          // Convert to physics sprite for collision detection
+          const laserSprite = this.physics.add.sprite(ufo.x, ufo.y + 20, null);
+          laserSprite.setSize(6, laserLength); // Small collision box
+          laserSprite.setVisible(false); // Hide the invisible collision sprite
+          this.ufoLasers.add(laserSprite);
+
+          // Calculate velocity for 2-second travel time
+          const speed = 200; // Much faster - pixels per second
+          const velocityX = Math.cos(angle) * speed;
+          const velocityY = Math.sin(angle) * speed;
+
+          if (laserSprite.body) {
+            laserSprite.body.setVelocity(velocityX, velocityY);
+          }
+
+          // Make the graphics follow the physics sprite
+          const updateLaserGraphics = () => {
+            if (laserSprite.active && laser.active) {
+              laser.x = laserSprite.x;
+              laser.y = laserSprite.y;
+            } else {
+              laser.destroy();
+            }
+          };
+
+          // Update graphics position every frame
+          this.physics.world.on('worldstep', updateLaserGraphics);
+
+          // Clean up the graphics when sprite is destroyed
+          laserSprite.on('destroy', () => {
+            laser.destroy();
+            this.physics.world.off('worldstep', updateLaserGraphics);
+          });
+
+          console.log(`🎯 UFO laser ${i + 1} fired at player position with speed ${speed}`);
+        }
+      });
+    }
+  }
+
   hitUFO(bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody, ufo: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
+    // During cutscenes, bullets pass through UFOs without causing damage
+    if (this.cutsceneActive) {
+      console.log('🎬 Cutscene active: bullet passes through UFO without damage');
+      return; // Don't destroy bullet or UFO during cutscenes
+    }
+
     (bullet as Phaser.GameObjects.GameObject).destroy();
-    
+
     const u = ufo as Phaser.Physics.Arcade.Sprite;
     
     // Big explosion for UFO
     this.createExplosion(u.x, u.y);
-    
+
+    // Play UFO destruction sound
+    try {
+      getAudioManager().ufoDestroy();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
     // Bonus points!
     this.score += 500;
     this.scoreText.setText(`Score: ${this.score}`);
@@ -1303,17 +4155,120 @@ export class GameScene extends Phaser.Scene {
     (ufo as Phaser.GameObjects.GameObject).destroy();
   }
 
+  hitFlyingCharacter(bullet: Phaser.Types.Physics.Arcade.GameObjectWithBody, character: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
+    // During cutscenes, bullets pass through flying characters without causing damage
+    if (this.cutsceneActive) {
+      console.log('🎬 Cutscene active: bullet passes through flying character without damage');
+      return; // Don't destroy bullet or character during cutscenes
+    }
+
+    (bullet as Phaser.GameObjects.GameObject).destroy();
+
+    const c = character as Phaser.Physics.Arcade.Sprite;
+
+    // Small explosion for flying character
+    this.createExplosion(c.x, c.y);
+
+    // Play alien destruction sound (similar audio)
+    try {
+      getAudioManager().alienDestroy();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Bonus points (less than UFO but more than regular aliens)
+    this.score += 100;
+    this.scoreText.setText(`Score: ${this.score}`);
+
+    // ALWAYS drop weapon when flying character is shot (guaranteed drop with proper delivery)
+    console.log('🎯 Flying character destroyed - guaranteed weapon drop!');
+    this.triggerFlyingCharacterWeaponDrop(c.x, c.y);
+
+    (character as Phaser.GameObjects.GameObject).destroy();
+  }
+
+  triggerFlyingCharacterWeaponDrop(x: number, y: number) {
+    console.log(`🎯 Flying character weapon drop triggered at ${x}, ${y}`);
+
+    // Flying characters always drop common weapons with parachute delivery
+    const rarity = 'common';
+    console.log(`🎁 Flying character guaranteed rarity: ${rarity}`);
+
+    // Get the weapon that will be dropped
+    const weaponDef = this.getRandomWeaponOfRarity(rarity);
+    console.log(`🔫 Flying character weapon: ${weaponDef?.name || 'NONE'} (${weaponDef?.id || 'null'})`);
+
+    // Check if weapon definition is valid
+    if (!weaponDef) {
+      console.error('❌ No weapon definition found for rarity: ' + rarity);
+      return;
+    }
+
+    // Flying characters use parachute drop (same as supply planes)
+    console.log('🪂 Flying character calling dropParachute...');
+    this.dropParachute(x, y, rarity);
+    console.log('✅ Flying character weapon drop method completed');
+  }
+
   playerHitByBomb(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, bomb: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const b = bomb as Phaser.Physics.Arcade.Sprite;
-    
-    // Create shockwave explosion
+
+    // Check shields first
+    if (this.activeShield === 'phaseShield') {
+      console.log('👻 Bomb passed through phase shield!');
+      return; // No damage
+    }
+
+    if (this.activeShield === 'energyShield') {
+      console.log('🛡️ Bomb absorbed by energy shield!');
+      // Show shield absorption effect
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 60, 0x00ff88, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+      (bomb as Phaser.GameObjects.GameObject).destroy();
+      return; // No damage
+    }
+
+    if (this.activeShield === 'reflectShield') {
+      console.log('🔄 Bomb absorbed by reflect shield!');
+      // Show golden shield effect (bombs can't be reflected, just absorbed)
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 60, 0x88ff00, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+      (bomb as Phaser.GameObjects.GameObject).destroy();
+      return; // No damage
+    }
+
+    // Create shockwave explosion at bomb location
     this.createShockwave(b.x, b.y);
-    
+
     (bomb as Phaser.GameObjects.GameObject).destroy();
-    
+
     this.lives--;
     this.livesText.setText(`Lives: ${this.lives}`);
-    
+
+    // Play player hit sound
+    try {
+      getAudioManager().playerHit();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Create massive explosion at player position (bomb hits are devastating!)
+    this.createMassivePlayerExplosion(this.player.x, this.player.y);
+
     // Bigger flash effect for bomb hit
     this.player.setTint(0xff0000);
     this.time.delayedCall(300, () => {
@@ -1327,12 +4282,99 @@ export class GameScene extends Phaser.Scene {
 
   bombHitBarrier(bomb: Phaser.Types.Physics.Arcade.GameObjectWithBody, _barrier: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const b = bomb as Phaser.Physics.Arcade.Sprite;
-    
+
+    // Play explosion sound for bomb barrier hit
+    try {
+      getAudioManager().alienDestroy(); // This uses alternating explosion1/explosion2
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
     // Create shockwave that destroys multiple barrier blocks
     this.createShockwave(b.x, b.y);
     this.destroyBarriersInRadius(b.x, b.y, 50);
-    
+
     (bomb as Phaser.GameObjects.GameObject).destroy();
+  }
+
+  playerHitByLaser(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, laser: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
+    const l = laser as Phaser.Physics.Arcade.Sprite;
+
+    // Check shields first
+    if (this.activeShield === 'phaseShield') {
+      console.log('👻 Laser passed through phase shield!');
+      return; // No damage
+    }
+
+    if (this.activeShield === 'energyShield') {
+      console.log('🛡️ Laser absorbed by energy shield!');
+      // Show shield absorption effect
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 50, 0x00ff88, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+      (laser as Phaser.GameObjects.GameObject).destroy();
+      return; // No damage
+    }
+
+    if (this.activeShield === 'reflectShield') {
+      console.log('🔄 Laser reflected by reflect shield!');
+      // Show golden shield reflection effect
+      const shieldFlash = this.add.circle(this.player.x, this.player.y, 50, 0x88ff00, 0.8);
+      this.tweens.add({
+        targets: shieldFlash,
+        scaleX: 2,
+        scaleY: 2,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => shieldFlash.destroy()
+      });
+
+      // Reflect the laser back towards UFOs (reverse its velocity)
+      const laserSprite = l as Phaser.Physics.Arcade.Sprite;
+      if (laserSprite.body) {
+        laserSprite.body.setVelocity(-laserSprite.body.velocity.x, -laserSprite.body.velocity.y);
+        // Change laser color to indicate it's reflected
+        // Note: This would need visual implementation for the graphics object
+        console.log('⚡ Laser velocity reversed - now targeting UFOs!');
+      }
+      return; // No damage to player
+    }
+
+    // Create small explosion effect
+    this.createExplosion(l.x, l.y);
+
+    (laser as Phaser.GameObjects.GameObject).destroy();
+
+    this.lives--;
+    this.livesText.setText(`Lives: ${this.lives}`);
+
+    // Play player hit sound
+    try {
+      getAudioManager().playerHit();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
+
+    // Flash effect for laser hit
+    this.player.setTint(0xff4444);
+    this.time.delayedCall(200, () => {
+      this.player.clearTint();
+    });
+
+    if (this.lives <= 0) {
+      this.gameOver();
+    }
+  }
+
+  laserHitBarrier(laser: Phaser.Types.Physics.Arcade.GameObjectWithBody, barrier: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
+    // Lasers hit barriers just like regular bullets
+    this.hitBarrier(laser, barrier);
   }
 
   createShockwave(x: number, y: number) {
@@ -1404,8 +4446,8 @@ export class GameScene extends Phaser.Scene {
         if (rarity === 'rare' || rarity === 'legendary') {
           // Stop the drop at player level so it can be collected
           d.y = playerGroundY;
-          d.body.setVelocityY(0);
-          d.body.setImmovable(true);
+          d.body.velocity.set(0, 0);
+          d.body.immovable = true;
         } else {
           // Common and uncommon weapons fall off the bottom and are lost
           d.destroy();
@@ -1439,13 +4481,13 @@ export class GameScene extends Phaser.Scene {
 
   triggerWeaponDrop(x: number, y: number, forceRarity?: string) {
     console.log(`Triggering weapon drop at ${x}, ${y}`);
-    
+
     // Determine rarity
     let rarity = forceRarity;
     if (!rarity) {
       const roll = Math.random();
       console.log(`🎲 Rarity roll: ${roll.toFixed(3)} (Legendary: ${WEAPON_DROP_SYSTEM.rarityChances.legendary}, Rare: ${WEAPON_DROP_SYSTEM.rarityChances.rare})`);
-      
+
       if (roll < WEAPON_DROP_SYSTEM.rarityChances.legendary) {
         rarity = 'legendary';
       } else if (roll < WEAPON_DROP_SYSTEM.rarityChances.legendary + WEAPON_DROP_SYSTEM.rarityChances.rare) {
@@ -1458,12 +4500,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     console.log(`🎁 Selected rarity: ${rarity}`);
-    
+
     // Get the weapon that will be dropped
     const weaponDef = this.getRandomWeaponOfRarity(rarity);
     console.log(`🔫 Weapon selected: ${weaponDef?.name || 'NONE'} (${weaponDef?.id || 'null'}) - Expected rarity: ${rarity}, Actual rarity: ${weaponDef?.rarity}`);
 
-    // Choose delivery method based on rarity
+    // Choose delivery method based on rarity (original behavior restored)
     if (rarity === 'rare' || rarity === 'legendary') {
       console.log('🌌 Spawning meteor drop');
       this.spawnMeteorDrop(x, y, rarity);
@@ -1473,11 +4515,67 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  spawnDirectWeaponDrop(x: number, y: number, rarity: string) {
+    console.log(`🎁 Creating direct weapon drop at ${x}, ${y} with rarity ${rarity}`);
+
+    // Get themed weapon crate texture using new lookup system
+    const weaponKey = `weapon_${rarity}`;
+    let crateTexture = themeManager.getCurrentAssetKey(weaponKey);
+    console.log(`📦 Using weapon crate texture: ${crateTexture} (from base key: ${weaponKey})`);
+
+    // Fallback to generic weapon crate if themed weapon doesn't exist
+    if (!this.textures.exists(crateTexture)) {
+      crateTexture = `weapon_crate_${rarity}`;
+      console.log(`❌ Themed weapon not found, using generic crate: ${crateTexture}`);
+    }
+
+    // Final texture check
+    if (!this.textures.exists(crateTexture)) {
+      console.error(`❌ Crate texture does not exist: ${crateTexture}`);
+      // Fallback to a basic texture that should exist
+      crateTexture = 'player'; // Use player texture as emergency fallback
+      console.log(`🔄 Fallback to texture: ${crateTexture}`);
+    }
+
+    // Create weapon crate directly at position
+    console.log(`🏗️ Creating sprite with texture: ${crateTexture} at (${x}, ${y})`);
+    const crate = this.physics.add.sprite(x, y, crateTexture);
+    console.log(`🎯 Sprite created successfully:`, crate ? 'YES' : 'NO');
+    this.weaponDrops.add(crate);
+    console.log(`📦 Added to weaponDrops group. Group size:`, this.weaponDrops.children.size);
+
+    // Set up crate data
+    crate.setData('rarity', rarity);
+    crate.setData('spawnTime', this.time.now);
+    crate.setData('weaponType', this.getRandomWeaponOfRarity(rarity));
+
+    // Set up physics properties first
+    crate.setBounce(0.05); // Minimal bounce when hitting ground
+    crate.setCollideWorldBounds(true);
+    crate.setDrag(150); // High drag to settle quickly
+
+    // Add falling physics with delay to ensure physics body is ready
+    this.time.delayedCall(10, () => {
+      if (crate.body) {
+        crate.setVelocity(Phaser.Math.Between(-30, 30), 50); // Small sideways spread and downward velocity
+        console.log(`🎯 Applied velocity to crate: sideways ${crate.body.velocity.x}, downward ${crate.body.velocity.y}`);
+      }
+    });
+
+    // Add flashing effect when weapon drop appears
+    this.createWeaponDropFlash(crate, rarity);
+
+    console.log(`✅ Direct weapon drop created: ${crateTexture} at (${x}, ${y})`);
+  }
+
   spawnSupplyPlaneDrop(targetX: number, _targetY: number, rarity: string) {
     console.log(`Spawning supply plane for ${rarity} weapon, target: ${targetX}`);
-    
+
+    // Theme-aware supply plane texture using theme manager
+    const planeTexture = themeManager.getCurrentAssetKey('supply_plane');
+
     // Spawn plane off-screen left
-    const plane = this.physics.add.sprite(-60, 50, 'supply_plane');
+    const plane = this.physics.add.sprite(-60, 50, planeTexture);
     this.supplyPlanes.add(plane); // Add to group first
     plane.setVelocityX(WEAPON_DROP_SYSTEM.delivery.planeSpeed); // Then set velocity
 
@@ -1499,12 +4597,26 @@ export class GameScene extends Phaser.Scene {
 
   dropParachute(x: number, y: number, rarity: string) {
     console.log(`Creating parachute and crate at ${x}, ${y} for ${rarity} weapon`);
-    
-    // Create weapon crate with physics - much simpler approach
-    const crateTexture = `weapon_crate_${rarity}`;
+
+    // Create weapon crate with physics - use theme manager for consistent texture selection
+    const currentTheme = themeManager.getCurrentTheme();
+    let crateTexture: string;
+
+    if (currentTheme.name === 'classic') {
+      // Classic theme uses weapon_crate_ prefix for programmatic crates
+      crateTexture = `weapon_crate_${rarity}`;
+    } else {
+      // Themed versions use weapon_ prefix for actual weapon sprites
+      const weaponKey = `weapon_${rarity}`;
+      crateTexture = themeManager.getCurrentAssetKey(weaponKey);
+    }
+
     const crate = this.physics.add.sprite(x, y, crateTexture);
     this.weaponDrops.add(crate);
-    
+
+    // Add flashing effect when weapon drop appears
+    this.createWeaponDropFlash(crate, rarity);
+
     // Set up crate physics for gentle falling with variable speed
     const baseSpeed = WEAPON_DROP_SYSTEM.delivery.parachuteSpeed; // 40
     const speedVariation = Phaser.Math.Between(baseSpeed, baseSpeed * 2.5); // 40-100 range
@@ -1520,46 +4632,62 @@ export class GameScene extends Phaser.Scene {
     crate.setData('spawnTime', this.time.now);
     crate.setData('weaponType', this.getRandomWeaponOfRarity(rarity));
     
-    // Create parachute that follows crate (visual only)
-    const parachute = this.add.sprite(x, y - 20, 'parachute'); // Closer gap (was -30)
-    parachute.setScale(1.2); // Make it slightly bigger and more visible
-    parachute.setAlpha(0.9); // Slightly transparent
-    this.parachutes.add(parachute);
-    
+    // Only create parachute for generic crates, not themed weapon sprites
+    let parachute: Phaser.GameObjects.Sprite | null = null;
+    const isGenericCrate = crateTexture.startsWith('weapon_crate_');
+
+    if (isGenericCrate) {
+      // Create parachute for generic crates (visual only)
+      const parachuteTexture = themeManager.getCurrentAssetKey('parachute');
+      parachute = this.add.sprite(x, y - 20, parachuteTexture); // Closer gap (was -30)
+      parachute.setScale(1.2); // Make it slightly bigger and more visible
+      parachute.setAlpha(0.9); // Slightly transparent
+      this.parachutes.add(parachute);
+      console.log(`Created parachute at ${x}, ${y - 20} for generic crate`);
+    } else {
+      console.log(`Skipping parachute for themed weapon sprite: ${crateTexture}`);
+    }
+
     // Store reference to parachute on the crate for cleanup
     crate.setData('parachute', parachute);
     crate.setData('parachuteTimer', null); // Will store timer reference
     
-    console.log(`Created parachute at ${x}, ${y - 20} for crate`);
-    
-    // Update parachute to follow crate
-    const parachuteTimer = this.time.addEvent({
-      delay: 50, // Update every 50ms
-      callback: () => {
-        if (crate.active && parachute.active) {
-          parachute.x = crate.x;
-          parachute.y = crate.y - 20; // Closer gap (was -35)
-          
-          // Only remove parachute when crate has REALLY landed (very low velocity)
-          if (Math.abs(crate.body.velocity.y) < 2) {
-            console.log(`Parachute removed - crate fully landed with velocity: ${crate.body.velocity.y}`);
-            // Fade out parachute instead of instant destroy
-            this.tweens.add({
-              targets: parachute,
-              alpha: 0,
-              duration: 500,
-              onComplete: () => {
-                parachute.destroy();
-                parachuteTimer.destroy();
-              }
-            });
+    // Update parachute to follow crate (only if parachute exists)
+    let parachuteTimer: Phaser.Time.TimerEvent | null = null;
+
+    if (parachute) {
+      parachuteTimer = this.time.addEvent({
+        delay: 50, // Update every 50ms
+        callback: () => {
+          if (crate.active && parachute && parachute.active) {
+            parachute.x = crate.x;
+            parachute.y = crate.y - 20; // Closer gap (was -35)
+
+            // Remove parachute when crate has landed (low velocity OR near bottom)
+            const dimensions = getGameDimensions();
+            const nearBottom = crate.y > dimensions.height - 120; // Within 120px of bottom
+            const lowVelocity = Math.abs(crate.body.velocity.y) < 5; // Increased from 2 to 5
+
+            if (lowVelocity || nearBottom) {
+              console.log(`Parachute removed - crate landed. Velocity: ${crate.body.velocity.y}, Y: ${crate.y}, nearBottom: ${nearBottom}`);
+              // Fade out parachute instead of instant destroy
+              this.tweens.add({
+                targets: parachute,
+                alpha: 0,
+                duration: 500,
+                onComplete: () => {
+                  if (parachute) parachute.destroy();
+                  if (parachuteTimer) parachuteTimer.destroy();
+                }
+              });
+            }
+          } else if (parachuteTimer) {
+            parachuteTimer.destroy();
           }
-        } else {
-          parachuteTimer.destroy();
-        }
-      },
-      loop: true
-    });
+        },
+        loop: true
+      });
+    }
     
     // Store timer reference for cleanup
     crate.setData('parachuteTimer', parachuteTimer);
@@ -1569,6 +4697,13 @@ export class GameScene extends Phaser.Scene {
 
   spawnMeteorDrop(targetX: number, targetY: number, rarity: string) {
     console.log(`Spawning meteor for ${rarity} weapon, target: ${targetX}, ${targetY}`);
+
+    // Play special sound for rare/legendary meteors
+    try {
+      getAudioManager().somethingAppeared();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Spawn meteor from random top edge
     const startX = targetX + Phaser.Math.Between(-100, 100);
@@ -1651,7 +4786,26 @@ export class GameScene extends Phaser.Scene {
     // Create weapon crate at PLAYER ground level (not impact site)
     const dimensions = getGameDimensions();
     const playerGroundY = dimensions.height - 60; // Same level as player
-    const crateTexture = `weapon_crate_${rarity}`;
+
+    // Theme-aware weapon crate texture selection
+    const currentTheme = themeManager.getCurrentTheme();
+    let crateTexture = `weapon_crate_${rarity}`; // Default classic crate
+
+    if (currentTheme.name !== 'classic') {
+      // Map rarity to generic themed weapon assets
+      const themedWeaponMap = {
+        'common': 'weapon_common',
+        'uncommon': 'weapon_uncommon',
+        'rare': 'weapon_rare',
+        'legendary': 'weapon_legendary'
+      };
+
+      const brightonAsset = themedWeaponMap[rarity as keyof typeof themedWeaponMap];
+      if (brightonAsset && this.textures.exists(brightonAsset)) {
+        crateTexture = brightonAsset;
+      }
+    }
+
     const crate = this.physics.add.sprite(x, playerGroundY, crateTexture);
     this.weaponDrops.add(crate);
     crate.setData('rarity', rarity);
@@ -1671,12 +4825,62 @@ export class GameScene extends Phaser.Scene {
     return WEAPON_SYSTEM.getRandomWeaponOfRarity(rarity);
   }
 
+  createWeaponDropFlash(crate: Phaser.Physics.Arcade.Sprite, rarity: string) {
+    // Create a bright flash effect when weapon drops appear
+    const rarityColors = {
+      'common': 0x00ff00,      // Green
+      'uncommon': 0x0088ff,    // Blue
+      'rare': 0x8800ff,        // Purple
+      'legendary': 0xffdd00    // Gold
+    };
+
+    const flashColor = rarityColors[rarity as keyof typeof rarityColors] || 0xffffff;
+
+    // Create expanding ring flash
+    const flash = this.add.circle(crate.x, crate.y, 10, flashColor, 0.8);
+
+    this.tweens.add({
+      targets: flash,
+      radius: 50,
+      alpha: 0,
+      duration: 600,
+      ease: 'Power2.easeOut',
+      onComplete: () => flash.destroy()
+    });
+
+    // Make the crate itself flash briefly
+    this.tweens.add({
+      targets: crate,
+      alpha: { from: 1, to: 0.3 },
+      duration: 150,
+      yoyo: true,
+      repeat: 3, // Flash 4 times total
+      ease: 'Power1.easeInOut'
+    });
+
+    // Scale bounce effect
+    crate.setScale(1.0);
+    this.tweens.add({
+      targets: crate,
+      scale: { from: 0.5, to: 1.0 },
+      duration: 400,
+      ease: 'Back.easeOut'
+    });
+  }
+
   collectWeaponDrop(_player: Phaser.Types.Physics.Arcade.GameObjectWithBody, weaponDrop: Phaser.Types.Physics.Arcade.GameObjectWithBody) {
     const drop = weaponDrop as Phaser.Physics.Arcade.Sprite;
     const weaponDef = drop.getData('weaponType') as WeaponDefinition;
     const rarity = drop.getData('rarity');
-    
+
     console.log(`🎁 WEAPON COLLECTED! ${rarity} weapon: ${weaponDef?.name || 'Unknown'} at position ${drop.x}, ${drop.y}`);
+
+    // Play weapon pickup sound
+    try {
+      getAudioManager().weaponPickup();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Clean up parachute if it exists
     const parachute = drop.getData('parachute');
@@ -1691,6 +4895,9 @@ export class GameScene extends Phaser.Scene {
       parachuteTimer.destroy();
     }
     
+    // Create context-specific particles for weapon collection
+    this.createWeaponCollectionParticles(drop, weaponDef);
+
     // Create power-up collection effect
     this.createPowerUpEffect(drop.x, drop.y, rarity);
     
@@ -1710,7 +4917,7 @@ export class GameScene extends Phaser.Scene {
     // Show weapon collected message
     const dimensions = getGameDimensions();
     const message = this.add.text(dimensions.width / 2, dimensions.height / 2 - 100, 
-      `${rarity.toUpperCase()} WEAPON!\n${weaponDef.name.toUpperCase()}`, {
+      `${weaponDef.name.toUpperCase()}`, {
       fontSize: '24px',
       color: this.getWeaponColor(rarity),
       fontFamily: 'monospace',
@@ -1719,12 +4926,13 @@ export class GameScene extends Phaser.Scene {
 
     // Glow effect is now handled by individual weapon activation methods
 
-    // Fade out message
+    // Fade out message (longer duration)
     this.tweens.add({
       targets: message,
       alpha: 0,
       y: message.y - 50,
-      duration: 2000,
+      duration: 4000, // Increased from 2000ms to 4000ms
+      delay: 1000, // Add 1 second delay before fading
       onComplete: () => message.destroy()
     });
 
@@ -1862,7 +5070,7 @@ export class GameScene extends Phaser.Scene {
     const primaryWeapons = ['fullAuto', 'burst', 'spread', 'piercing', 'homing'];
     const secondaryWeapons = ['lightningChain', 'nuke', 'teleportStrike', 'timeFreeze', 'barrierRegen'];
     const shieldWeapons = ['energyShield', 'reflectShield', 'phaseShield'];
-    const utilityWeapons = []; // Empty now - moved timeFreeze and barrierRegen to secondary
+    const utilityWeapons = ['']; // Empty now - moved timeFreeze and barrierRegen to secondary
     
     if (primaryWeapons.includes(weaponId)) {
       this.activatePrimaryWeapon(weaponId, weaponDef);
@@ -1890,6 +5098,13 @@ export class GameScene extends Phaser.Scene {
     
     this.primaryWeapon = weaponId;
     console.log(`🔥 PRIMARY: ${weaponDef.name} activated for ${weaponDef.duration/1000}s`);
+
+    // Play weapon activation sound
+    try {
+      getAudioManager().weaponActivate();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Create quick pickup flash (1 second) instead of persistent glow
     this.createWeaponPickupFlash(weaponDef.barColor, 'primary');
@@ -1929,6 +5144,13 @@ export class GameScene extends Phaser.Scene {
     }
     
     console.log(`⚡ SECONDARY: ${weaponDef.name} activated with ${weaponDef.charges} charges`);
+
+    // Play weapon activation sound
+    try {
+      getAudioManager().weaponActivate();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Create quick pickup flash (1 second) instead of persistent glow
     this.createWeaponPickupFlash(weaponDef.barColor, 'secondary');
@@ -1952,6 +5174,13 @@ export class GameScene extends Phaser.Scene {
     
     this.activeShield = weaponId;
     console.log(`🛡️ SHIELD: ${weaponDef.name} activated for ${weaponDef.duration/1000}s`);
+
+    // Play weapon activation sound
+    try {
+      getAudioManager().weaponActivate();
+    } catch (e) {
+      // Audio manager not ready yet - ignore
+    }
     
     // Apply visual effects based on shield type
     if (weaponId === 'phaseShield') {
@@ -1967,6 +5196,17 @@ export class GameScene extends Phaser.Scene {
       });
     } else if (weaponId === 'reflectShield') {
       this.player.setTint(0x88ff00);
+    } else if (weaponId === 'energyShield') {
+      // Add blue tint and pulsing effect for energy shield
+      this.player.setTint(0x00ccff);
+      this.tweens.add({
+        targets: this.player,
+        alpha: { from: 0.8, to: 1.0 },
+        duration: 300,
+        yoyo: true,
+        repeat: Math.floor(weaponDef.duration / 600) - 1,
+        ease: 'Sine.easeInOut'
+      });
     }
     
     // Create glow for shield (different offset)
@@ -1975,8 +5215,15 @@ export class GameScene extends Phaser.Scene {
     // Set timer to clear shield
     this.shieldTimer = this.time.delayedCall(weaponDef.duration, () => {
       this.activeShield = null;
+
+      // Stop any running tweens on the player
+      this.tweens.killTweensOf(this.player);
+
+      // Reset player appearance
       this.player.setAlpha(1);
       this.player.clearTint();
+
+      // Clear shield effects
       this.clearWeaponGlow('shield');
       this.clearShieldProgressBar();
       this.shieldTimer = null;
@@ -2060,6 +5307,13 @@ triggerBurstFire() {
 }
 
 fireNormalBullet() {
+  // Play shooting sound
+  try {
+    getAudioManager().playerShoot();
+  } catch (e) {
+    // Audio manager not ready yet - ignore
+  }
+
   // Fire a normal bullet without weapon effects
   const bullet = this.physics.add.sprite(this.player.x, this.player.y - 20, 'bullet');
   this.bullets.add(bullet);
@@ -2106,7 +5360,31 @@ detonateNuke(x: number, y: number) {
       alien.destroy();
     }
   });
-  
+
+  // Destroy UFOs within blast radius
+  const ufos = this.ufos.children.entries as Phaser.Physics.Arcade.Sprite[];
+  ufos.forEach(ufo => {
+    const distance = Phaser.Math.Distance.Between(x, y, ufo.x, ufo.y);
+    if (distance < blastRadius) {
+      this.createExplosion(ufo.x, ufo.y);
+      this.score += 500; // UFO bonus points
+      ufo.destroy();
+    }
+  });
+
+  // Destroy flying characters within blast radius
+  const flyingChars = this.flyingCharacters.children.entries as Phaser.Physics.Arcade.Sprite[];
+  flyingChars.forEach(char => {
+    const distance = Phaser.Math.Distance.Between(x, y, char.x, char.y);
+    if (distance < blastRadius) {
+      this.createExplosion(char.x, char.y);
+      this.score += 100; // Flying character bonus points
+      // Trigger weapon drop since flying characters always drop weapons
+      this.triggerFlyingCharacterWeaponDrop(char.x, char.y);
+      char.destroy();
+    }
+  });
+
   // Damage barriers within blast radius
   const barriers = this.barriers.children.entries as Phaser.Physics.Arcade.Sprite[];
   barriers.forEach(barrier => {
@@ -2204,29 +5482,42 @@ triggerLightningChain() {
   }
   private PRIMARY_BAR_X = 436;
   // SECONDARY_BAR_X is calculated locally in updateWeaponUI()
-  private BAR_WIDTH = 160;
+  private BAR_WIDTH = 200; // Match power bar width
   private BAR_HEIGHT = 12;
 
   createWeaponUI() {
     const dimensions = getGameDimensions();
-    
 
-    const BAR_Y = dimensions.height - 40;
-    
-    // Positioning constants
-    const PRIMARY_LABEL_X = dimensions.width - 500;
-    const PRIMARY_BAR_X = dimensions.width - this.PRIMARY_BAR_X;
-    const SECONDARY_LABEL_X = dimensions.width - 262;
-    const SECONDARY_BAR_X = dimensions.width - 180;
+    // Positioning constants - match updateWeaponUI logic
+    let PRIMARY_LABEL_X, PRIMARY_BAR_X, SECONDARY_LABEL_X, SECONDARY_BAR_X;
+    let PRIMARY_BAR_Y, SECONDARY_BAR_Y;
+
+    if (dimensions.isPortrait) {
+      // Portrait mode: stacked vertically below power bar
+      PRIMARY_LABEL_X = 16;  // Left margin
+      PRIMARY_BAR_X = 16;
+      SECONDARY_LABEL_X = 16; // Same X as primary
+      SECONDARY_BAR_X = 16;
+      PRIMARY_BAR_Y = dimensions.height - 320; // Below power bar
+      SECONDARY_BAR_Y = dimensions.height - 280; // Below primary bar
+    } else {
+      // Landscape mode: keep on right side
+      PRIMARY_LABEL_X = dimensions.width - 500;
+      PRIMARY_BAR_X = dimensions.width - this.PRIMARY_BAR_X;
+      SECONDARY_LABEL_X = dimensions.width - 262;
+      SECONDARY_BAR_X = dimensions.width - 180;
+      PRIMARY_BAR_Y = dimensions.height - 40;
+      SECONDARY_BAR_Y = dimensions.height - 40;
+    }
     
     // Primary weapon label (not stored as we don't update it)
-    this.add.text(PRIMARY_LABEL_X, BAR_Y - 2, 'PRIMARY:', {
+    this.add.text(PRIMARY_LABEL_X, PRIMARY_BAR_Y - 20, 'PRIMARY WEAPON:', {
       fontSize: '14px',
       color: '#ffffff',
       fontFamily: 'monospace'
     }).setDepth(1000);
     
-    this.primaryWeaponText = this.add.text(PRIMARY_BAR_X + 5, BAR_Y - 1, 'NORMAL', {
+    this.primaryWeaponText = this.add.text(PRIMARY_BAR_X + 5, PRIMARY_BAR_Y - 1, 'NORMAL', {
       fontSize: '12px',
       color: '#ffffff',
       fontFamily: 'monospace'
@@ -2234,22 +5525,22 @@ triggerLightningChain() {
     
     this.primaryWeaponBarBg = this.add.graphics();
       this.primaryWeaponBarBg.fillStyle(0x333333, 1);
-      this.primaryWeaponBarBg.fillRect(PRIMARY_BAR_X, BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
+      this.primaryWeaponBarBg.fillRect(PRIMARY_BAR_X, PRIMARY_BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
     this.primaryWeaponBarBg.lineStyle(2, 0x666666, 1);
-    this.primaryWeaponBarBg.strokeRect(PRIMARY_BAR_X, BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
+    this.primaryWeaponBarBg.strokeRect(PRIMARY_BAR_X, PRIMARY_BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
     this.primaryWeaponBarBg.setDepth(999);
     
     this.primaryWeaponBarFill = this.add.graphics();
     this.primaryWeaponBarFill.setDepth(999);
     
     // Secondary weapon label (not stored as we don't update it)
-    this.add.text(SECONDARY_LABEL_X, BAR_Y - 2, 'SECONDARY:', {
+    this.add.text(SECONDARY_LABEL_X, SECONDARY_BAR_Y - 20, 'SECONDARY WEAPON:', {
       fontSize: '14px',
       color: '#ffffff',
       fontFamily: 'monospace'
     }).setDepth(1000);
     
-    this.secondaryWeaponText = this.add.text(SECONDARY_BAR_X + 5, BAR_Y -1, 'NONE', {
+    this.secondaryWeaponText = this.add.text(SECONDARY_BAR_X + 5, SECONDARY_BAR_Y - 1, 'NONE', {
       fontSize: '12px',
       color: '#ffffff',
       fontFamily: 'monospace'
@@ -2257,20 +5548,15 @@ triggerLightningChain() {
     
     this.secondaryWeaponBarBg = this.add.graphics();
     this.secondaryWeaponBarBg.fillStyle(0x333333, 1);
-    this.secondaryWeaponBarBg.fillRect(SECONDARY_BAR_X, BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
+    this.secondaryWeaponBarBg.fillRect(SECONDARY_BAR_X, SECONDARY_BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
     this.secondaryWeaponBarBg.lineStyle(2, 0x666666, 1);
-    this.secondaryWeaponBarBg.strokeRect(SECONDARY_BAR_X, BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
+    this.secondaryWeaponBarBg.strokeRect(SECONDARY_BAR_X, SECONDARY_BAR_Y, this.BAR_WIDTH, this.BAR_HEIGHT);
     this.secondaryWeaponBarBg.setDepth(999);
     
     this.secondaryWeaponBarFill = this.add.graphics();
     this.secondaryWeaponBarFill.setDepth(999);
 
-        // Label
-        this.add.text(dimensions.width - 85, BAR_Y - 20, 'WEAPONS', {
-          fontSize: '16px',
-          color: '#ffffff',
-          fontFamily: 'monospace'
-        });
+        // WEAPONS label removed - using individual labels now
   }
 
   updateWeaponUI() {
@@ -2282,11 +5568,23 @@ triggerLightningChain() {
     // Bar sizing constants (same as createWeaponUI)
     const BAR_HEIGHT = this.BAR_HEIGHT;
     const BAR_WIDTH = this.BAR_WIDTH;
-    const BAR_Y = dimensions.height - 40;
-    
-    // Positioning constants
-    const PRIMARY_BAR_X = dimensions.width - this.PRIMARY_BAR_X;
-    const SECONDARY_BAR_X = dimensions.width - 180;
+
+    // Positioning constants - move to left side in portrait mode for visibility
+    let PRIMARY_BAR_X, SECONDARY_BAR_X, PRIMARY_BAR_Y, SECONDARY_BAR_Y;
+
+    if (dimensions.isPortrait) {
+      // Portrait mode: stacked vertically below power bar
+      PRIMARY_BAR_X = 16;  // Left margin
+      SECONDARY_BAR_X = 16; // Same X as primary
+      PRIMARY_BAR_Y = dimensions.height - 320; // Below power bar
+      SECONDARY_BAR_Y = dimensions.height - 280; // Below primary bar
+    } else {
+      // Landscape mode: keep on right side as before
+      PRIMARY_BAR_X = dimensions.width - this.PRIMARY_BAR_X;
+      SECONDARY_BAR_X = dimensions.width - 180;
+      PRIMARY_BAR_Y = dimensions.height - 40; // Bottom as before
+      SECONDARY_BAR_Y = dimensions.height - 40; // Bottom as before
+    }
     
     // Clear previous fills
     this.primaryWeaponBarFill.clear();
@@ -2309,14 +5607,14 @@ triggerLightningChain() {
         
         // Fill bar based on remaining time
         this.primaryWeaponBarFill.fillStyle(color, 1);
-        this.primaryWeaponBarFill.fillRect(PRIMARY_BAR_X, BAR_Y, BAR_WIDTH * progress, BAR_HEIGHT);
+        this.primaryWeaponBarFill.fillRect(PRIMARY_BAR_X, PRIMARY_BAR_Y, BAR_WIDTH * progress, BAR_HEIGHT);
       }
     } else {
       // Normal weapon - show as grey
       this.primaryWeaponText?.setText('NORMAL');
       this.primaryWeaponText?.setColor('#ffffff'); // White for normal weapon
       this.primaryWeaponBarFill.fillStyle(0x666666, 0.5);
-      this.primaryWeaponBarFill.fillRect(PRIMARY_BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT);
+      this.primaryWeaponBarFill.fillRect(PRIMARY_BAR_X, PRIMARY_BAR_Y, BAR_WIDTH, BAR_HEIGHT);
     }
     
     // Secondary weapon (charge-based)
@@ -2369,14 +5667,14 @@ triggerLightningChain() {
         }
         
         const x = SECONDARY_BAR_X + (i * chunkWidth) + (i * 2); // Small gap between chunks
-        this.secondaryWeaponBarFill.fillRect(x, BAR_Y, chunkWidth - 2, BAR_HEIGHT);
+        this.secondaryWeaponBarFill.fillRect(x, SECONDARY_BAR_Y, chunkWidth - 2, BAR_HEIGHT);
       }
     } else {
       // No secondary weapon or shield
       this.secondaryWeaponText?.setText('NONE');
       this.secondaryWeaponText?.setColor('#ffffff'); // White for no weapon
       this.secondaryWeaponBarFill.fillStyle(0x333333, 0.5);
-      this.secondaryWeaponBarFill.fillRect(SECONDARY_BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT);
+      this.secondaryWeaponBarFill.fillRect(SECONDARY_BAR_X, SECONDARY_BAR_Y, BAR_WIDTH, BAR_HEIGHT);
     }
   }
 
@@ -2449,13 +5747,14 @@ triggerLightningChain() {
     const primary = this.devPrimaryWeapons[this.devPrimaryIndex];
     const secondary = this.devSecondaryWeapons[this.devSecondaryIndex];
     const shield = this.devShieldWeapons[this.devShieldIndex];
-
+    /*
     this.devWeaponUI?.setText(
       `DEV PRIMARY: ${primary} (Q/E to cycle, 1 to equip)\n` +
       `DEV SECONDARY: ${secondary} (Z/C to cycle, 2 to equip)\n` +
       `DEV SHIELD: ${shield} (A/D to cycle, 3 to equip)\n` +
       `Use X to trigger secondary weapons after equipping`
     );
+    */
   }
 
   createWeaponPickupFlash(color: number, slot: 'primary' | 'secondary') {
@@ -2658,32 +5957,38 @@ triggerLightningChain() {
   }
 
   triggerTeleportStrike() {
-    // Teleport Strike: Instantly hit the nearest enemy
-    const allAliens = this.invaders.children.entries as Phaser.Physics.Arcade.Sprite[];
-    const activeAliens = allAliens.filter(alien => alien.active);
+    // Teleport Strike: Instantly hit the nearest enemy (any type)
+    const allEnemies = this.getAllEnemies();
+    const activeEnemies = allEnemies.filter(enemy => enemy.active);
+
+    if (activeEnemies.length === 0) return;
     
-    if (activeAliens.length === 0) return;
+    // Find nearest enemy to player
+    let nearestEnemy = activeEnemies[0];
+    let nearestDistance = Phaser.Math.Distance.Between(this.player.x, this.player.y, nearestEnemy.x, nearestEnemy.y);
     
-    // Find nearest alien to player
-    let nearestAlien = activeAliens[0];
-    let nearestDistance = Phaser.Math.Distance.Between(this.player.x, this.player.y, nearestAlien.x, nearestAlien.y);
-    
-    activeAliens.forEach(alien => {
-      const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, alien.x, alien.y);
+    activeEnemies.forEach(enemy => {
+      const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y);
       if (distance < nearestDistance) {
         nearestDistance = distance;
-        nearestAlien = alien;
+        nearestEnemy = enemy;
       }
     });
-    
+
     // Create teleport effect
-    this.createExplosion(nearestAlien.x, nearestAlien.y);
-    
-    // Damage the alien
-    const points = nearestAlien.getData('points') || 10;
+    this.createExplosion(nearestEnemy.x, nearestEnemy.y);
+
+    // Handle different enemy types and their destruction
+    const points = this.getEnemyPoints(nearestEnemy);
     this.score += points * 2; // Double points for teleport strike
     this.scoreText.setText(`Score: ${this.score}`);
-    nearestAlien.destroy();
+
+    // Trigger weapon drop if it's a flying character
+    if (this.flyingCharacters.children.entries.includes(nearestEnemy)) {
+      this.triggerFlyingCharacterWeaponDrop(nearestEnemy.x, nearestEnemy.y);
+    }
+
+    nearestEnemy.destroy();
     
     console.log('⚡ Teleport Strike hit!');
   }
@@ -2706,18 +6011,18 @@ triggerLightningChain() {
       onComplete: () => flash.destroy()
     });
     
-    // Freeze all aliens and store their physics state
-    this.invaders.children.entries.forEach((invader) => {
-      const alien = invader as Phaser.Physics.Arcade.Sprite;
-      if (alien.body) {
-        alien.setData('originalVelocityX', alien.body.velocity.x);
-        alien.setData('originalVelocityY', alien.body.velocity.y);
-        alien.setData('originalAccelerationX', alien.body.acceleration?.x || 0);
-        alien.setData('originalAccelerationY', alien.body.acceleration?.y || 0);
-        alien.body.setVelocity(0, 0);
-        alien.body.setAcceleration(0, 0);
+    // Freeze all enemies and store their physics state
+    const allEnemies = this.getAllEnemies();
+    allEnemies.forEach((enemy) => {
+      if (enemy.body) {
+        enemy.setData('originalVelocityX', enemy.body.velocity.x);
+        enemy.setData('originalVelocityY', enemy.body.velocity.y);
+        enemy.setData('originalAccelerationX', enemy.body.acceleration?.x || 0);
+        enemy.setData('originalAccelerationY', enemy.body.acceleration?.y || 0);
+        enemy.body.setVelocity(0, 0);
+        enemy.body.setAcceleration(0, 0);
       }
-      alien.setTint(0x88ccff); // Blue tint to show frozen
+      enemy.setTint(0x88ccff); // Blue tint to show frozen
     });
     
     // Freeze alien bullets
@@ -2730,19 +6035,20 @@ triggerLightningChain() {
     });
     
     // Unfreeze after 3 seconds
-    this.time.delayedCall(3000, () => {
+    this.time.delayedCall(5000, () => {
       this.timeFreezeActive = false;
       
-      this.invaders.children.entries.forEach((invader) => {
-        const alien = invader as Phaser.Physics.Arcade.Sprite;
-        if (alien.active && alien.body) {
-          const origX = alien.getData('originalVelocityX') || 0;
-          const origY = alien.getData('originalVelocityY') || 0;
-          const origAccelX = alien.getData('originalAccelerationX') || 0;
-          const origAccelY = alien.getData('originalAccelerationY') || 0;
-          alien.body.setVelocity(origX, origY);
-          alien.body.setAcceleration(origAccelX, origAccelY);
-          alien.clearTint();
+      // Unfreeze all enemies
+      const allEnemies = this.getAllEnemies();
+      allEnemies.forEach((enemy) => {
+        if (enemy.active && enemy.body) {
+          const origX = enemy.getData('originalVelocityX') || 0;
+          const origY = enemy.getData('originalVelocityY') || 0;
+          const origAccelX = enemy.getData('originalAccelerationX') || 0;
+          const origAccelY = enemy.getData('originalAccelerationY') || 0;
+          enemy.body.velocity.set(origX, origY);
+          enemy.body.acceleration?.set(origAccelX, origAccelY);
+          enemy.clearTint();
         }
       });
       
@@ -2751,7 +6057,7 @@ triggerLightningChain() {
         if (b.active && b.body) {
           const origX = b.getData('originalVelocityX') || 0;
           const origY = b.getData('originalVelocityY') || 0;
-          b.body.setVelocity(origX, origY);
+          b.body.velocity.set(origX, origY);
           b.clearTint();
         }
       });
@@ -2761,35 +6067,63 @@ triggerLightningChain() {
   }
 
   regenerateBarriers() {
+    // Destroy all existing barriers first
+    this.barriers.clear(true, true);
+
+    // Use the same logic as createBarriers() to regenerate with proper themed barriers
     const dimensions = getGameDimensions();
     const barrierCount = 4;
-    const barrierWidth = 80;
+    const barrierWidth = 120; // Updated to match new barrier asset size
+    const barrierHeight = 80;
     const spacing = (dimensions.width - (barrierCount * barrierWidth)) / (barrierCount + 1);
-    const barrierY = dimensions.height - 200;
+    const barrierY = dimensions.height - 180;
+
+    const currentTheme = themeManager.getCurrentTheme();
 
     for (let i = 0; i < barrierCount; i++) {
       const barrierX = spacing + (i * (barrierWidth + spacing));
-      
-      // Create barrier blocks in a classic arch shape
-      for (let row = 0; row < 8; row++) {
-        for (let col = 0; col < 10; col++) {
-          // Skip blocks to create arch shape
-          if (row >= 5 && col >= 3 && col <= 6) continue; // Bottom arch opening
-          if (row >= 6 && col >= 2 && col <= 7) continue; // Wider opening
-          
-          const blockX = barrierX + (col * 8);
-          const blockY = barrierY + (row * 8);
-          
-          // Check if block already exists at this position
-          let blockExists = false;
-          this.barriers.children.entries.forEach((barrier) => {
-            const b = barrier as Phaser.Physics.Arcade.Sprite;
-            if (Math.abs(b.x - blockX) < 4 && Math.abs(b.y - blockY) < 4) {
-              blockExists = true;
+
+      // Try to use themed barrier assets first with theme-aware lookup
+      const baseBarrierKey = `barrier${i + 1}_intact`;
+      const barrierKey = themeManager.getCurrentAssetKey(baseBarrierKey);
+
+      if (currentTheme.name !== 'classic') {
+        // For themed modes, always create a single large barrier sprite
+        let textureToUse = barrierKey;
+
+        if (!this.textures.exists(barrierKey)) {
+          // If the specific barrier doesn't exist, try to use any available barrier
+          textureToUse = 'barrier_block'; // Will be overridden below if we find a themed one
+
+          // Check if any other themed barrier textures exist we can reuse
+          for (let j = 1; j <= 4; j++) {
+            const altBarrierBase = `barrier${j}_intact`;
+            const altBarrier = themeManager.getCurrentAssetKey(altBarrierBase);
+            if (this.textures.exists(altBarrier)) {
+              textureToUse = altBarrier;
+              break;
             }
-          });
-          
-          if (!blockExists) {
+          }
+        }
+
+        const barrier = this.physics.add.sprite(barrierX + barrierWidth/2, barrierY + barrierHeight/2, textureToUse);
+        barrier.body.setImmovable(true);
+        barrier.setData('health', 1000); // Full health (10 hits x 100 damage each)
+        barrier.setData('barrierIndex', i);
+        this.barriers.add(barrier);
+
+        console.log(`Regenerated themed barrier ${i + 1} with full health`);
+      } else {
+        // Classic theme: use small block barriers
+        for (let row = 0; row < 8; row++) {
+          for (let col = 0; col < 10; col++) {
+            // Skip blocks to create arch shape
+            if (row >= 5 && col >= 3 && col <= 6) continue; // Bottom arch opening
+            if (row >= 6 && col >= 2 && col <= 7) continue; // Wider opening
+
+            const blockX = barrierX + (col * 8);
+            const blockY = barrierY + (row * 8);
+
             const block = this.physics.add.sprite(blockX, blockY, 'barrier_block');
             block.body.setImmovable(true);
             this.barriers.add(block);
@@ -2797,5 +6131,88 @@ triggerLightningChain() {
         }
       }
     }
+  }
+
+  // ===== VOLUME CONTROLS =====
+
+  adjustSFXVolume(change: number) {
+    try {
+      const audioManager = getAudioManager();
+      const currentConfig = audioManager.getConfig();
+      const newVolume = Phaser.Math.Clamp(currentConfig.sfxVolume + change, 0, 1);
+      audioManager.setSFXVolume(newVolume);
+
+      // Show volume feedback
+      this.showVolumeIndicator('SFX', newVolume);
+
+      // Play test sound
+      audioManager.playerShoot();
+    } catch (e) {
+      console.warn('AudioManager not available for SFX volume adjustment');
+    }
+  }
+
+  adjustMusicVolume(change: number) {
+    try {
+      const audioManager = getAudioManager();
+      const currentConfig = audioManager.getConfig();
+      const newVolume = Phaser.Math.Clamp(currentConfig.musicVolume + change, 0, 1);
+      audioManager.setMusicVolume(newVolume);
+
+      // Show volume feedback
+      this.showVolumeIndicator('Music', newVolume);
+    } catch (e) {
+      console.warn('AudioManager not available for music volume adjustment');
+    }
+  }
+
+  toggleMute() {
+    try {
+      const audioManager = getAudioManager();
+      const isEnabled = audioManager.toggleAudio();
+
+      // Show mute status feedback
+      this.showVolumeIndicator('Audio', isEnabled ? 1 : 0, isEnabled ? 'ON' : 'OFF');
+    } catch (e) {
+      console.warn('AudioManager not available for mute toggle');
+    }
+  }
+
+  showVolumeIndicator(type: string, volume: number, customText?: string) {
+    const dimensions = getGameDimensions();
+    const volumeText = customText || `${Math.round(volume * 100)}%`;
+
+    // Remove existing volume indicator
+    const existingIndicator = this.children.getByName('volumeIndicator');
+    if (existingIndicator) {
+      existingIndicator.destroy();
+    }
+
+    // Create volume indicator text
+    const indicator = this.add.text(
+      dimensions.width / 2,
+      dimensions.height / 2 - 100,
+      `${type}: ${volumeText}`,
+      {
+        fontSize: '24px',
+        color: '#ffffff',
+        fontFamily: 'Arial',
+        stroke: '#000000',
+        strokeThickness: 4
+      }
+    );
+
+    indicator.setOrigin(0.5);
+    indicator.setDepth(10000);
+    indicator.setName('volumeIndicator');
+
+    // Fade out after 2 seconds
+    this.tweens.add({
+      targets: indicator,
+      alpha: 0,
+      duration: 2000,
+      ease: 'Power2.easeOut',
+      onComplete: () => indicator.destroy()
+    });
   }
 }
