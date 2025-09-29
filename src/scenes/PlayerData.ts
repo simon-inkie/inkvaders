@@ -8,6 +8,7 @@ export interface PlayerData {
   scores: number[];
   createdAt: string;
   lastPlayed: string;
+  marketingConsent?: boolean;
 }
 
 export class PlayerDataScene extends Phaser.Scene {
@@ -60,7 +61,7 @@ export class PlayerDataScene extends Phaser.Scene {
     this.createFormElements(centerX, centerY);
 
     // Error text (initially hidden)
-    this.errorText = this.add.text(centerX, centerY + 120, '', {
+    this.errorText = this.add.text(centerX, centerY + 140, '', {
       fontSize: '16px',
       color: '#ff4444',
       fontFamily: 'monospace',
@@ -80,26 +81,26 @@ export class PlayerDataScene extends Phaser.Scene {
   }
 
   createFormElements(centerX: number, centerY: number) {
-    // Create HTML form elements and position them
+    // Use a simpler approach with viewport-relative sizing
     const gameCanvas = this.game.canvas;
     const canvasRect = gameCanvas.getBoundingClientRect();
-    
-    // Calculate the actual game area within the canvas (accounting for scaling/centering)
-    const scaleX = canvasRect.width / this.cameras.main.width;
-    const scaleY = canvasRect.height / this.cameras.main.height;
-    const actualCenterX = canvasRect.left + (centerX * scaleX);
-    const actualCenterY = canvasRect.top + (centerY * scaleY);
-    
+
+    // Use percentage-based positioning relative to canvas
+    const canvasCenterX = canvasRect.left + (canvasRect.width / 2);
+    const canvasCenterY = canvasRect.top + (canvasRect.height / 2);
+
     // Email input
     this.emailInput = document.createElement('input');
     this.emailInput.type = 'email';
     this.emailInput.placeholder = 'Your email address';
     this.emailInput.style.position = 'absolute';
-    this.emailInput.style.left = `${actualCenterX - 150}px`;
-    this.emailInput.style.top = `${actualCenterY - 30}px`;
-    this.emailInput.style.width = '300px';
-    this.emailInput.style.height = '40px';
+    this.emailInput.style.left = `${canvasCenterX - 200}px`;
+    this.emailInput.style.top = `${canvasCenterY - 30}px`;
+    this.emailInput.style.width = '400px';
+    this.emailInput.style.height = '50px';
     this.emailInput.style.fontSize = '16px';
+    //this.emailInput.style.transform = 'scale(0.35)';
+    this.emailInput.style.transformOrigin = 'center';
     this.emailInput.style.fontFamily = 'monospace';
     this.emailInput.style.backgroundColor = '#222222';
     this.emailInput.style.color = '#ffffff';
@@ -114,11 +115,13 @@ export class PlayerDataScene extends Phaser.Scene {
     this.nameInput.type = 'text';
     this.nameInput.placeholder = 'Your name (for the leaderboard)';
     this.nameInput.style.position = 'absolute';
-    this.nameInput.style.left = `${actualCenterX - 150}px`;
-    this.nameInput.style.top = `${actualCenterY + 20}px`;
-    this.nameInput.style.width = '300px';
-    this.nameInput.style.height = '40px';
+    this.nameInput.style.left = `${canvasCenterX - 200}px`;
+    this.nameInput.style.top = `${canvasCenterY + 30}px`;
+    this.nameInput.style.width = '400px';
+    this.nameInput.style.height = '50px';
     this.nameInput.style.fontSize = '16px';
+    //this.nameInput.style.transform = 'scale(0.35)';
+    this.nameInput.style.transformOrigin = 'center';
     this.nameInput.style.fontFamily = 'monospace';
     this.nameInput.style.backgroundColor = '#222222';
     this.nameInput.style.color = '#ffffff';
@@ -128,21 +131,23 @@ export class PlayerDataScene extends Phaser.Scene {
     this.nameInput.style.zIndex = '1000';
     document.body.appendChild(this.nameInput);
 
-    // Calculate button group positioning (total width: 120 + 10 gap + 140 = 270px)
+    // Calculate button group positioning
     const buttonGroupWidth = 270;
     const buttonGap = 10;
     const submitButtonWidth = 120;
     const skipButtonWidth = 140;
-    
+
     // Submit button
     this.submitButton = document.createElement('button');
     this.submitButton.textContent = 'START PLAYING!';
     this.submitButton.style.position = 'absolute';
-    this.submitButton.style.left = `${actualCenterX - (buttonGroupWidth / 2)}px`;
-    this.submitButton.style.top = `${actualCenterY + 80}px`;
+    this.submitButton.style.left = `${canvasCenterX - (submitButtonWidth / 2)}px`;
+    this.submitButton.style.top = `${canvasCenterY + 100}px`;
     this.submitButton.style.width = `${submitButtonWidth}px`;
     this.submitButton.style.height = '40px';
     this.submitButton.style.fontSize = '14px';
+    //this.submitButton.style.transform = 'scale(0.35)';
+    this.submitButton.style.transformOrigin = 'center';
     this.submitButton.style.fontFamily = 'monospace';
     this.submitButton.style.backgroundColor = '#00aa00';
     this.submitButton.style.color = '#ffffff';
@@ -152,16 +157,18 @@ export class PlayerDataScene extends Phaser.Scene {
     this.submitButton.style.fontWeight = 'bold';
     this.submitButton.style.zIndex = '1000';
     document.body.appendChild(this.submitButton);
-
+/*
     // Skip button
     this.skipButton = document.createElement('button');
     this.skipButton.textContent = 'Skip (Play Anonymous)';
     this.skipButton.style.position = 'absolute';
-    this.skipButton.style.left = `${actualCenterX - (buttonGroupWidth / 2) + submitButtonWidth + buttonGap}px`;
-    this.skipButton.style.top = `${actualCenterY + 80}px`;
+    this.skipButton.style.left = `${canvasCenterX - (buttonGroupWidth / 2) + submitButtonWidth + buttonGap}px`;
+    this.skipButton.style.top = `${canvasCenterY + 80}px`;
     this.skipButton.style.width = `${skipButtonWidth}px`;
     this.skipButton.style.height = '40px';
     this.skipButton.style.fontSize = '12px';
+    //this.skipButton.style.transform = 'scale(0.35)';
+    this.skipButton.style.transformOrigin = 'center';
     this.skipButton.style.fontFamily = 'monospace';
     this.skipButton.style.backgroundColor = '#666666';
     this.skipButton.style.color = '#ffffff';
@@ -170,10 +177,10 @@ export class PlayerDataScene extends Phaser.Scene {
     this.skipButton.style.cursor = 'pointer';
     this.skipButton.style.zIndex = '1000';
     document.body.appendChild(this.skipButton);
-
+*/
     // Add event listeners
     this.submitButton.addEventListener('click', () => this.handleSubmit());
-    this.skipButton.addEventListener('click', () => this.handleSkip());
+    //this.skipButton.addEventListener('click', () => this.handleSkip());
     
     // Allow Enter key to submit
     this.emailInput.addEventListener('keypress', (e) => {
@@ -229,7 +236,6 @@ export class PlayerDataScene extends Phaser.Scene {
     };
 
     this.savePlayerData(playerData);
-    this.mockApiSync(playerData);
     this.startGame();
   }
 
@@ -254,28 +260,6 @@ export class PlayerDataScene extends Phaser.Scene {
     } catch (error) {
       console.error('Failed to save player data:', error);
       this.showError('Failed to save player data locally');
-    }
-  }
-
-  async mockApiSync(data: PlayerData) {
-    // Mock API call - simulate network delay
-    console.log('🌐 Syncing to API (mocked):', data);
-    
-    try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 500));
-      console.log('✅ Player data synced to server (mocked)');
-      
-      // In real implementation:
-      // const response = await fetch('/api/players', {
-      //   method: 'POST',
-      //   headers: { 'Content-Type': 'application/json' },
-      //   body: JSON.stringify(data)
-      // });
-      
-    } catch (error) {
-      console.error('❌ API sync failed (mocked):', error);
-      // Don't block gameplay for API failures
     }
   }
 
@@ -328,13 +312,22 @@ export class PlayerDataScene extends Phaser.Scene {
 }
 
 // Import the real API service
-import { LeaderboardAPI, ScoreSubmissionRequest } from '../api/LeaderboardAPI';
+import {
+  LeaderboardAPI,
+  LeaderboardEntry as ApiLeaderboardEntry,
+  LeaderboardResponse,
+  ScoreSubmissionRequest
+} from '../api/LeaderboardAPI';
+
+export interface LeaderboardFetchResult {
+  success: boolean;
+  data: LeaderboardResponse['data'];
+  source: 'api' | 'local';
+  error?: string;
+}
 
 // Utility functions for player data management
 export class PlayerDataManager {
-  private static get useMockApi(): boolean {
-    return (process.env as any).VITE_USE_MOCK_API === 'true';
-  }
   static getPlayerData(): PlayerData | null {
     try {
       const data = localStorage.getItem('space_inkvaders_player');
@@ -352,79 +345,82 @@ export class PlayerDataManager {
       playerData.scores.sort((a, b) => b - a); // Sort descending
       playerData.scores = playerData.scores.slice(0, 10); // Keep top 10
       playerData.lastPlayed = new Date().toISOString();
-      
+
       try {
         localStorage.setItem('space_inkvaders_player', JSON.stringify(playerData));
         console.log('Score added to player data:', score);
-        
-        // API sync (real or mock based on config) - pass the actual score played, not the top score
-        if (this.useMockApi) {
-          this.mockApiScoreSync(playerData, score);
-        } else {
-          this.realApiScoreSync(playerData, score);
-        }
+
+        // Try to sync the freshly recorded score with the live API; fall back to local-only storage on failure
+        void this.submitScoreToApi(playerData, score);
       } catch (error) {
         console.error('Failed to update player data:', error);
       }
     }
   }
 
-  static async realApiScoreSync(data: PlayerData, actualScore: number) {
-    console.log('🌐 Syncing score to REAL API:', actualScore);
-    
-    try {
-      const submission: ScoreSubmissionRequest = {
-        player_name: data.name,
-        player_email: data.email, 
-        score: actualScore, // Use the actual score from the game just played
-        wave_reached: 1, // TODO: Pass actual wave from game
-        game_duration_seconds: 0, // TODO: Track game duration
-        weapons_collected: [] // TODO: Track collected weapons
-      };
-      
-      const result = await LeaderboardAPI.submitScore(submission);
-      console.log('✅ Score synced to REAL server:', result);
-      return result;
-      
-    } catch (error) {
-      console.error('❌ REAL API score sync failed:', error);
-      console.log('🔄 Falling back to mock API...');
-      // Fallback to mock if real API fails
-      return this.mockApiScoreSync(data, actualScore);
-    }
-  }
+  private static async submitScoreToApi(data: PlayerData, actualScore: number) {
+    console.log('[Leaderboard] Syncing score to live API:', actualScore);
 
-  static async mockApiScoreSync(data: PlayerData, actualScore: number) {
-    console.log('🌐 Syncing score to API (mocked):', actualScore);
-    
+    // For anonymous users, provide default values that the API will accept
+    const playerName = data.name || 'Anonymous Player';
+    const playerEmail = data.email || 'anonymous@space-inkvaders.local';
+
+    const submission: ScoreSubmissionRequest = {
+      player_name: playerName,
+      player_email: playerEmail,
+      score: actualScore,
+      wave_reached: 1, // TODO: Pass actual wave from game
+      game_duration_seconds: 0, // TODO: Track game duration
+      weapons_collected: [] // TODO: Track collected weapons
+    };
+
     try {
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      // Mock successful API response (matches ScoreSubmissionResponse)
-      const mockResponse = {
-        success: true,
-        data: {
-          id: Math.floor(Math.random() * 10000),
-          player_name: data.name,
-          score: actualScore, // Use the actual score from the game just played
-          rank: Math.floor(Math.random() * 100) + 1,
-          is_new_high_score: actualScore > 20000,
-          is_personal_best: actualScore === data.scores[0] // True if this score is now the top score
-        }
-      };
-      
-      console.log('✅ Score synced to server (mocked):', mockResponse);
-      return mockResponse;
-      
-    } catch (error: any) {
-      console.error('❌ Score sync failed (mocked):', error);
-      return { success: false, error: error.message };
+      const result = await LeaderboardAPI.submitScore(submission);
+      console.log('[Leaderboard] Score synced to live server:', result);
+    } catch (error) {
+      console.error('[Leaderboard] Live API score sync failed; retaining local score only:', error);
     }
   }
 
   static hasPlayerData(): boolean {
     return this.getPlayerData() !== null;
+  }
+
+  static clearPlayerData() {
+    try {
+      localStorage.removeItem('space_inkvaders_player');
+      console.log('Player data cleared');
+    } catch (error) {
+      console.error('Failed to clear player data:', error);
+    }
+  }
+
+  static saveTemporaryScore(score: number) {
+    try {
+      localStorage.setItem('space_inkvaders_temp_score', score.toString());
+      console.log('Temporary score saved:', score);
+    } catch (error) {
+      console.error('Failed to save temporary score:', error);
+    }
+  }
+
+  static getTemporaryScore(): number {
+    try {
+      const score = localStorage.getItem('space_inkvaders_temp_score');
+      return score ? parseInt(score, 10) : 0;
+    } catch (error) {
+      console.error('Failed to get temporary score:', error);
+      return 0;
+    }
+  }
+
+  static clearTemporaryScore() {
+    try {
+      localStorage.removeItem('space_inkvaders_temp_score');
+      console.log('Temporary score cleared');
+    } catch (error) {
+      console.error('Failed to clear temporary score:', error);
+    }
   }
 
   static getPlayerName(): string {
@@ -437,90 +433,61 @@ export class PlayerDataManager {
     return data?.scores?.[0] || 0;
   }
 
-  static async fetchLeaderboard(limit: number = 50) {
-    if (this.useMockApi) {
-      return this.mockFetchLeaderboard(limit);
-    } else {
-      return this.realFetchLeaderboard(limit);
-    }
-  }
+  static async fetchLeaderboard(limit: number = 50): Promise<LeaderboardFetchResult> {
+    console.log('[Leaderboard] Fetching leaderboard from live API');
 
-  static async realFetchLeaderboard(limit: number = 50) {
-    console.log('🌐 Fetching leaderboard from REAL API');
-    
     try {
       const result = await LeaderboardAPI.fetchLeaderboard(limit);
-      console.log('✅ Leaderboard fetched from REAL API:', result.data.scores.length, 'entries');
-      return result;
-      
-    } catch (error: any) {
-      console.error('❌ REAL API leaderboard fetch failed:', error);
-      console.log('🔄 Falling back to mock API...');
-      // Fallback to mock if real API fails
-      return this.mockFetchLeaderboard(limit);
+      console.log(`[Leaderboard] Leaderboard fetched from live API: ${result.data.scores.length} entries`);
+      return {
+        success: result.success,
+        data: result.data,
+        source: 'api'
+      };
+    } catch (error) {
+      console.error('[Leaderboard] Live API leaderboard fetch failed:', error);
+      return this.buildLocalLeaderboardResult(limit, error);
     }
   }
 
-  static async mockFetchLeaderboard(limit: number = 50) {
-    console.log('🌐 Fetching leaderboard from API (mocked)');
-    
-    try {
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      // Generate mock leaderboard data
-      const mockScores = [];
-      const playerData = this.getPlayerData();
-      
-      // Add current player if they have scores
-      if (playerData && playerData.scores.length > 0) {
-        mockScores.push({
-          rank: Math.floor(Math.random() * 10) + 1,
-          player_name: playerData.name,
-          score: playerData.scores[0],
-          wave_reached: Math.floor(Math.random() * 8) + 1,
-          created_at: new Date().toISOString()
+  private static buildLocalLeaderboardResult(limit: number, error: unknown): LeaderboardFetchResult {
+    const playerData = this.getPlayerData();
+    const fallbackScores: ApiLeaderboardEntry[] = [];
+
+    if (playerData && playerData.scores.length > 0) {
+      playerData.scores
+        .slice(0, Math.max(limit, 0))
+        .forEach((score, index) => {
+          fallbackScores.push({
+            rank: index + 1,
+            player_name: playerData.name,
+            score,
+            wave_reached: 1,
+            created_at: playerData.lastPlayed || new Date().toISOString()
+          });
         });
-      }
-      
-      // Generate other mock players
-      const mockNames = ['Alex', 'Jordan', 'Casey', 'Riley', 'Morgan', 'Taylor', 'Avery', 'Quinn'];
-      for (let i = mockScores.length; i < limit && i < 20; i++) {
-        mockScores.push({
-          rank: i + 1,
-          player_name: mockNames[Math.floor(Math.random() * mockNames.length)],
-          score: Math.floor(Math.random() * 50000) + 5000,
-          wave_reached: Math.floor(Math.random() * 10) + 1,
-          created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString()
-        });
-      }
-      
-      // Sort by score descending and reassign ranks
-      mockScores.sort((a, b) => b.score - a.score);
-      mockScores.forEach((score, index) => {
-        score.rank = index + 1;
-      });
-      
-      // Mock successful API response (matches LeaderboardResponse)
-      const mockResponse = {
-        success: true,
-        data: {
-          scores: mockScores,
-          total_count: Math.floor(Math.random() * 1000) + 500,
-          page_info: {
-            limit: limit,
-            offset: 0,
-            has_next: mockScores.length === limit
-          }
-        }
-      };
-      
-      console.log('✅ Leaderboard fetched (mocked):', mockResponse.data.scores.length, 'entries');
-      return mockResponse;
-      
-    } catch (error: any) {
-      console.error('❌ Leaderboard fetch failed (mocked):', error);
-      return { success: false, error: error.message };
     }
+
+    if (fallbackScores.length === 0) {
+      console.warn('[Leaderboard] No local scores available; unable to build fallback leaderboard.');
+    } else {
+      console.warn('[Leaderboard] Falling back to local leaderboard data.');
+    }
+
+    return {
+      success: fallbackScores.length > 0,
+      data: {
+        scores: fallbackScores,
+        total_count: fallbackScores.length,
+        page_info: {
+          limit,
+          offset: 0,
+          has_next: false
+        }
+      },
+      source: 'local',
+      error: error instanceof Error ? error.message : String(error)
+    };
   }
 }
+

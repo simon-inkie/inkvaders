@@ -59,7 +59,7 @@ export const GAME_MECHANICS = {
     maxPower: 100,
     startingPower: 100,
     powerRegenRate: 25, // 25 power per second = 4 seconds to full recharge
-    firePowerCost: 15,  // ~6-7 shots before empty
+    firePowerCost: 12,  // ~6-7 shots before empt2
     minFireDelay: 0   // Max 5 shots per second
   } as PowerSystemConfig,
 
@@ -100,7 +100,7 @@ export const GAME_MECHANICS = {
 
   progression: {
     maxWaveForScaling: 10, // Difficulty caps at wave 10
-    powerRegenScaling: 0.95,    // 5% slower power regen each wave
+    powerRegenScaling: 1,    // 5% slower power regen each wave
     alienSpeedScaling: 1.08,    // 8% faster aliens each wave  
     alienShootingScaling: 1.15, // 15% more alien shooting each wave
     ufoSpawnScaling: 0.92       // 8% more frequent UFOs each wave

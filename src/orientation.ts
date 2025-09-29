@@ -27,8 +27,8 @@ export function getInvaderFormation(dimensions: GameDimensions) {
   const isPortrait = dimensions.isPortrait;
   
   return {
-    rows: isPortrait ? 8 : 5,
-    cols: isPortrait ? 6 : 10,
+    rows: isPortrait ? 10 : 8,
+    cols: isPortrait ? 7 : 11,
     spacing: isPortrait ? 80 : 60,
     startY: isPortrait ? 150 : 100
   };

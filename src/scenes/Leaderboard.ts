@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { getGameDimensions } from '../orientation';
-import { PlayerDataManager } from './PlayerData';
+import { PlayerDataManager, LeaderboardFetchResult } from './PlayerData';
 import { LeaderboardEntry as APILeaderboardEntry } from '../api/LeaderboardAPI';
+import { GameScene } from './Game';
+import { getAudioManager } from '../audio/AudioManager';
 
 export interface LeaderboardEntry {
   name: string;
-  email: string;
+  email?: string;
   score: number;
   date: string;
   isLocal?: boolean;
@@ -19,6 +21,21 @@ export class LeaderboardScene extends Phaser.Scene {
   private mainMenuButton?: Phaser.GameObjects.Text;
   private entriesContainer?: Phaser.GameObjects.Container;
   private autoSwitchTimer?: Phaser.Time.TimerEvent;
+  private leaderboardCache?: { fetchedAt: number; result: LeaderboardFetchResult };
+  private usingLocalFallback = false;
+
+  // Player input form elements
+  private nameInput?: HTMLInputElement;
+  private emailInput?: HTMLInputElement;
+  private consentCheckbox?: HTMLInputElement;
+  private submitButton?: HTMLButtonElement;
+  private formContainer?: HTMLDivElement;
+  private formOverlay?: Phaser.GameObjects.Rectangle;
+  private showingForm = false;
+  private errorText?: Phaser.GameObjects.Text;
+
+  private static readonly LEADERBOARD_CACHE_TTL_MS = 30_000;
+  private static readonly LEADERBOARD_API_LIMIT = 50;
 
   constructor() {
     super({ key: 'Leaderboard' });
@@ -26,6 +43,18 @@ export class LeaderboardScene extends Phaser.Scene {
 
   init(data?: { fromGameOver?: boolean }) {
     console.log('Leaderboard scene initialized with data:', data);
+ 
+    // Auto-show registration modal if coming from game over
+    if (data?.fromGameOver) {
+      console.log('Coming from game over, will show registration modal');
+      this.scene.stop('Game');
+      //this.scene.remove('Game');
+      // Delay showing the form to let the scene load first
+      this.time.delayedCall(1000, () => {
+        console.log('Showing player form after delay');
+        this.showPlayerForm();
+      });
+    }
   }
 
   create() {
@@ -66,7 +95,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.entriesContainer = this.add.container(centerX, 250);
 
     // Load and display leaderboard
-    this.loadLeaderboard();
+    void this.loadLeaderboard();
 
     // Start auto-switching between Today and All Time every 4 seconds
     this.startAutoSwitch();
@@ -74,6 +103,16 @@ export class LeaderboardScene extends Phaser.Scene {
     // Navigation buttons
     this.createNavigationButtons(dimensions);
 
+    // Add player registration section
+    this.createPlayerRegistrationSection(dimensions);
+
+    // Start background music
+    const audioManager = getAudioManager();
+    if (audioManager) {
+      audioManager.playWaveMusic(1, 0.5);
+    }
+    this.input.keyboard!.enabled = false;
+    this.input.keyboard!.enableGlobalCapture();
     console.log('Leaderboard scene created');
   }
 
@@ -95,83 +134,147 @@ export class LeaderboardScene extends Phaser.Scene {
     }
   }
 
-  async loadLeaderboard() {
-    if (this.showingToday) {
-      await this.loadTodayScores();
-    } else {
-      await this.loadAllTimeScores();
+  async loadLeaderboard(forceRefresh = false) {
+    try {
+      //await this.loadTodayScores(forceRefresh);
+      //await this.loadAllTimeScores(forceRefresh);
+      if (this.showingToday) {
+        await this.loadTodayScores(forceRefresh);
+      } else {
+        await this.loadAllTimeScores(forceRefresh);
+      }
+    } catch (error) {
+      console.error('[LeaderboardScene] Failed to load leaderboard data:', error);
+      this.leaderboardData = this.buildEmptyMessage('Unable to load leaderboard');
+      this.usingLocalFallback = true;
+      this.leaderboardCache = undefined;
     }
+
     this.displayLeaderboard();
   }
 
-  async loadTodayScores() {
-    console.log('Loading today\'s scores...');
-    
-    // Load from local storage first
-    const playerData = PlayerDataManager.getPlayerData();
-    this.leaderboardData = [];
+  async loadTodayScores(forceRefresh = false) {
+    console.log('[LeaderboardScene] Loading today\'s scores...');
 
-    if (playerData && playerData.scores.length > 0) {
-      // Get today's date for filtering
-      const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
-      const lastPlayedDate = playerData.lastPlayed ? playerData.lastPlayed.split('T')[0] : '';
-      
-      // If player played today, show their scores
-      if (lastPlayedDate === today) {
-        playerData.scores.forEach((score) => {
-          this.leaderboardData.push({
-            name: playerData.name,
-            email: playerData.email,
-            score: score,
-            date: playerData.lastPlayed,
-            isLocal: true
-          });
-        });
-      }
-    }
+    const result = await this.getLeaderboardData(forceRefresh);
+    const todayIso = new Date().toISOString().split('T')[0];
 
-    // If no local scores for today, show empty state
+    this.leaderboardData = this.transformApiScores(result.data.scores, result.source === 'local')
+      .filter((entry) => entry.date && entry.date.startsWith(todayIso));
+
+    // Always append local scores to include recently submitted scores
+    this.appendLocalPlayerScores(true);
+
+    this.leaderboardData.sort((a, b) => b.score - a.score);
+
     if (this.leaderboardData.length === 0) {
-      this.leaderboardData = [
-        { name: 'No scores today yet!', email: '', score: 0, date: '', isLocal: true },
-        { name: 'Play a game to appear', email: '', score: 0, date: '', isLocal: true },
-        { name: 'on today\'s leaderboard', email: '', score: 0, date: '', isLocal: true }
-      ];
+      this.leaderboardData = this.buildEmptyMessage('No scores today yet!');
     }
 
-    console.log('Today\'s scores loaded:', this.leaderboardData.length, 'entries');
+    this.usingLocalFallback = result.source === 'local';
+    console.log(`[LeaderboardScene] Today's scores loaded from ${result.source}; entries: ${this.leaderboardData.length}`);
   }
 
-  async loadAllTimeScores() {
-    console.log('Loading all-time scores...');
-    
-    // Load from local storage
-    const playerData = PlayerDataManager.getPlayerData();
-    this.leaderboardData = [];
+  async loadAllTimeScores(forceRefresh = false) {
+    console.log('[LeaderboardScene] Loading all-time scores...');
 
-    if (playerData && playerData.scores.length > 0) {
-      // Convert all player scores to leaderboard entries
-      playerData.scores.forEach((score) => {
-        this.leaderboardData.push({
-          name: playerData.name,
-          email: playerData.email,
-          score: score,
-          date: playerData.lastPlayed,
-          isLocal: true
-        });
-      });
-    }
+    const result = await this.getLeaderboardData(forceRefresh);
+    this.leaderboardData = this.transformApiScores(result.data.scores, result.source === 'local');
 
-    // If no local scores, show empty state
+    // Always append local scores to include recently submitted scores
+    this.appendLocalPlayerScores(false);
+
+    this.leaderboardData.sort((a, b) => b.score - a.score);
+
     if (this.leaderboardData.length === 0) {
-      this.leaderboardData = [
-        { name: 'No scores yet!', email: '', score: 0, date: '', isLocal: true },
-        { name: 'Play to set your', email: '', score: 0, date: '', isLocal: true },
-        { name: 'first high score', email: '', score: 0, date: '', isLocal: true }
-      ];
+      this.leaderboardData = this.buildEmptyMessage('No scores yet!');
     }
 
-    console.log('All-time scores loaded:', this.leaderboardData.length, 'entries');
+    this.usingLocalFallback = result.source === 'local';
+    console.log(`[LeaderboardScene] All-time scores loaded from ${result.source}; entries: ${this.leaderboardData.length}`);
+  }
+
+  private async getLeaderboardData(forceRefresh = false): Promise<LeaderboardFetchResult> {
+    const now = Date.now();
+
+    if (!forceRefresh && this.leaderboardCache && now - this.leaderboardCache.fetchedAt < LeaderboardScene.LEADERBOARD_CACHE_TTL_MS) {
+      return this.leaderboardCache.result;
+    }
+
+    const result = await PlayerDataManager.fetchLeaderboard(LeaderboardScene.LEADERBOARD_API_LIMIT);
+    if (result.source === 'api') {
+      this.leaderboardCache = { fetchedAt: now, result };
+    } else {
+      this.leaderboardCache = undefined;
+    }
+    return result;
+  }
+
+  private transformApiScores(scores: APILeaderboardEntry[], isLocalFallback: boolean): LeaderboardEntry[] {
+    return scores.map((score) => ({
+      name: score.player_name,
+      email: undefined,
+      score: score.score,
+      date: score.created_at ?? '',
+      isLocal: isLocalFallback
+    }));
+  }
+
+  private appendLocalPlayerScores(todayOnly: boolean) {
+    const playerData = PlayerDataManager.getPlayerData();
+    console.log('appendLocalPlayerScores called, playerData:', playerData);
+    if (!playerData || playerData.scores.length === 0) {
+      console.log('No player data or scores found');
+      return;
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const lastPlayedIso = playerData.lastPlayed ? playerData.lastPlayed.split('T')[0] : undefined;
+
+    if (todayOnly && (!lastPlayedIso || lastPlayedIso !== todayIso)) {
+      return;
+    }
+
+    const existingKeys = new Set(this.leaderboardData.map((entry) => `${entry.name}|${entry.score}|${entry.date}`));
+
+    playerData.scores.forEach((score) => {
+      const key = `${playerData.name}|${score}|${playerData.lastPlayed}`;
+      if (existingKeys.has(key)) {
+        return;
+      }
+
+      this.leaderboardData.push({
+        name: playerData.name,
+        email: playerData.email,
+        score,
+        date: playerData.lastPlayed,
+        isLocal: true
+      });
+    });
+  }
+
+  private buildEmptyMessage(primaryLine: string, secondaryLines?: string[]): LeaderboardEntry[] {
+    const lines = [
+      primaryLine,
+      ...(secondaryLines
+        ?? (this.showingToday
+          ? [
+              'Play a game to appear',
+              "on today's leaderboard"
+            ]
+          : [
+              'Play to set your',
+              'first high score'
+            ]))
+    ];
+
+    return lines.map((line) => ({
+      name: line,
+      email: '',
+      score: 0,
+      date: '',
+      isLocal: true
+    }));
   }
 
   displayLeaderboard() {
@@ -192,6 +295,8 @@ export class LeaderboardScene extends Phaser.Scene {
     }).setOrigin(0.5, 0);
     this.entriesContainer?.add(header);
 
+    const playerData = PlayerDataManager.getPlayerData();
+
     // Entries
     for (let i = 0; i < maxEntries; i++) {
       const entry = this.leaderboardData[i];
@@ -201,7 +306,19 @@ export class LeaderboardScene extends Phaser.Scene {
       let nameColor = '#ffffff';
       let scoreColor = '#ffffff';
       
-      // Special colors for top 3
+      // Highlight current player or locally-sourced entries (but not top 3)
+      if (
+        i > 2 && (
+          entry.isLocal
+          || (playerData && entry.email && playerData.email && entry.email === playerData.email)
+        )
+      ) {
+        rankColor = '#00ff00';
+        nameColor = '#00ff00';
+        scoreColor = '#00ff00';
+      }
+
+      // Special colors for top 3 (override player highlighting)
       if (i === 0) {
         rankColor = '#ffdd00'; // Gold
         nameColor = '#ffdd00';
@@ -214,16 +331,6 @@ export class LeaderboardScene extends Phaser.Scene {
         rankColor = '#cd7f32'; // Bronze
         nameColor = '#cd7f32';
         scoreColor = '#cd7f32';
-      }
-
-      // Highlight current player
-      if (entry.isLocal === false) {
-        const playerData = PlayerDataManager.getPlayerData();
-        if (playerData && entry.email === playerData.email) {
-          rankColor = '#00ff00';
-          nameColor = '#00ff00';
-          scoreColor = '#00ff00';
-        }
       }
 
       // Rank
@@ -252,9 +359,19 @@ export class LeaderboardScene extends Phaser.Scene {
       this.entriesContainer?.add([rank, name, score]);
     }
 
-    // Empty state
-    if (this.leaderboardData.length === 0) {
-      const emptyText = this.add.text(0, startY + 100, 'No scores to display', {
+    if (this.usingLocalFallback) {
+      const noticeY = startY + (Math.max(maxEntries, 1) + 1) * lineHeight;
+      const notice = this.add.text(0, noticeY, 'Offline mode · showing local scores', {
+        fontSize: '14px',
+        color: '#888888',
+        fontFamily: 'monospace'
+      }).setOrigin(0.5, 0);
+      this.entriesContainer?.add(notice);
+    }
+
+    // Empty state fallback if we truly have nothing to show
+    if (maxEntries === 0) {
+      const emptyText = this.add.text(0, startY + 60, 'No scores to display', {
         fontSize: '20px',
         color: '#666666',
         fontFamily: 'monospace'
@@ -283,7 +400,7 @@ export class LeaderboardScene extends Phaser.Scene {
           });
         }
 
-        this.loadLeaderboard();
+        void this.loadLeaderboard();
       },
       loop: true
     });
@@ -312,7 +429,7 @@ export class LeaderboardScene extends Phaser.Scene {
     }
     this.startAutoSwitch();
 
-    this.loadLeaderboard();
+    void this.loadLeaderboard();
   }
 
   createNavigationButtons(dimensions: { width: number; height: number }) {
@@ -320,7 +437,7 @@ export class LeaderboardScene extends Phaser.Scene {
     const centerX = dimensions.width / 2;
 
     // Play Again button
-    this.playAgainButton = this.add.text(centerX - 100, buttonY, 'PLAY AGAIN', {
+   /* this.playAgainButton = this.add.text(centerX - 100, buttonY, 'PLAY AGAIN', {
       fontSize: '20px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -331,9 +448,9 @@ export class LeaderboardScene extends Phaser.Scene {
     this.playAgainButton.on('pointerdown', () => this.playAgain());
     this.playAgainButton.on('pointerover', () => this.playAgainButton?.setTint(0xcccccc));
     this.playAgainButton.on('pointerout', () => this.playAgainButton?.clearTint());
-
+*/
     // Main Menu button
-    this.mainMenuButton = this.add.text(centerX + 100, buttonY, 'MAIN MENU', {
+    this.mainMenuButton = this.add.text(centerX, buttonY, 'MAIN MENU', {
       fontSize: '20px',
       color: '#ffffff',
       fontFamily: 'monospace',
@@ -346,28 +463,32 @@ export class LeaderboardScene extends Phaser.Scene {
     this.mainMenuButton.on('pointerout', () => this.mainMenuButton?.clearTint());
 
     // Instructions
-    this.add.text(centerX, dimensions.height - 30, 
+    /*this.add.text(centerX, dimensions.height - 30,
       'ENTER=Play Again | L=Manual Toggle | M=Menu | Auto-switches every 4s', {
       fontSize: '12px',
       color: '#666666',
       fontFamily: 'monospace'
-    }).setOrigin(0.5);
+    }).setOrigin(0.5);*/
 
     // Keyboard controls
-    const enterKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
-    const lKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.L);
-    const mKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.M);
+ /*   const enterKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+    const lKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT);
+    const mKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
 
     enterKey.on('down', () => this.playAgain());
     lKey.on('down', () => this.toggleLeaderboard());
-    mKey.on('down', () => this.goToMenu());
+    mKey.on('down', () => this.goToMenu());*/
   }
 
   playAgain() {
     // Check if player needs to register
     if (!PlayerDataManager.hasPlayerData()) {
-      this.scene.start('PlayerData');
+      this.showPlayerForm();
     } else {
+      // Force complete restart of Game scene to ensure wave 1 start
+      this.scene.stop('Game');
+      this.scene.remove('Game');
+      this.scene.add('Game', GameScene, false);
       this.scene.start('Game');
     }
   }
@@ -376,7 +497,398 @@ export class LeaderboardScene extends Phaser.Scene {
     this.scene.start('Menu');
   }
 
+  createPlayerRegistrationSection(dimensions: { width: number; height: number }) {
+    const centerX = dimensions.width / 2;
+    const formY = dimensions.height - 180;
+
+    // Add "Join Leaderboard" text
+    this.add.text(centerX, formY - 30, 'Want to join the leaderboard?', {
+      fontSize: '16px',
+      color: '#cccccc',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    // Add "Register" button
+    const registerButton = this.add.text(centerX, formY, 'REGISTER TO COMPETE', {
+      fontSize: '16px',
+      color: '#ffff00',
+      fontFamily: 'monospace',
+      backgroundColor: '#444444',
+      padding: { x: 12, y: 6 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    registerButton.on('pointerdown', () => this.showPlayerForm());
+    registerButton.on('pointerover', () => registerButton.setTint(0xcccccc));
+    registerButton.on('pointerout', () => registerButton.clearTint());
+  }
+
+  showPlayerForm() {
+    if (this.showingForm) return;
+
+    this.showingForm = true;
+
+    // Focus the first input to ensure DOM events go to the form
+    this.time.delayedCall(100, () => {
+      if (this.nameInput) {
+        this.nameInput.focus();
+      }
+    });
+    const dimensions = getGameDimensions();
+    const centerX = dimensions.width / 2;
+    const centerY = dimensions.height / 2;
+
+    // Pause auto-switching while form is shown
+    if (this.autoSwitchTimer) {
+      this.autoSwitchTimer.paused = true;
+    }
+
+    // Create semi-transparent overlay
+    this.formOverlay = this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000000, 0.8);
+    this.formOverlay.setInteractive();
+
+    // Create form container
+    this.formContainer = document.createElement('div');
+    this.formContainer.style.position = 'absolute';
+    this.formContainer.style.left = '50%';
+    this.formContainer.style.top = '50%';
+    this.formContainer.style.transform = 'translate(-50%, -50%)';
+    this.formContainer.style.backgroundColor = '#222222';
+    this.formContainer.style.border = '2px solid #666666';
+    this.formContainer.style.borderRadius = '8px';
+    this.formContainer.style.padding = '20px';
+    this.formContainer.style.fontFamily = 'monospace';
+    this.formContainer.style.color = '#ffffff';
+    this.formContainer.style.zIndex = '9999';
+    this.formContainer.style.minWidth = '400px';
+
+    // Get player's temporary score from the just-completed game
+    const recentScore = PlayerDataManager.getTemporaryScore();
+
+    // Form title
+    const title = document.createElement('h2');
+    title.textContent = 'Join the Leaderboard';
+    title.style.margin = '0 0 10px 0';
+    title.style.color = '#00ff00';
+    title.style.textAlign = 'center';
+    this.formContainer.appendChild(title);
+
+    // Show score if available
+    if (recentScore > 0) {
+      const scoreDisplay = document.createElement('div');
+      scoreDisplay.textContent = `Your Score: ${recentScore.toLocaleString()}`;
+      scoreDisplay.style.fontSize = '24px';
+      scoreDisplay.style.color = '#ffff00';
+      scoreDisplay.style.textAlign = 'center';
+      scoreDisplay.style.marginBottom = '10px';
+      scoreDisplay.style.fontWeight = 'bold';
+      this.formContainer.appendChild(scoreDisplay);
+    }
+
+    // Encouraging subtitle
+    const subtitle = document.createElement('div');
+    subtitle.textContent = recentScore > 0
+      ? 'Great job! Enter your name to compete with other players!'
+      : 'Enter your name to track your scores and compete!';
+    subtitle.style.fontSize = '16px';
+    subtitle.style.color = '#cccccc';
+    subtitle.style.textAlign = 'center';
+    subtitle.style.marginBottom = '20px';
+    subtitle.style.lineHeight = '1.4';
+    this.formContainer.appendChild(subtitle);
+
+    // Name input
+    const nameLabel = document.createElement('label');
+    nameLabel.textContent = 'Display Name:';
+    nameLabel.style.display = 'block';
+    nameLabel.style.marginBottom = '5px';
+    this.formContainer.appendChild(nameLabel);
+
+    this.nameInput = document.createElement('input');
+    this.nameInput.type = 'text';
+    this.nameInput.placeholder = 'Your name for the leaderboard';
+    this.nameInput.style.width = '100%';
+    this.nameInput.style.padding = '8px';
+    this.nameInput.style.marginBottom = '15px';
+    this.nameInput.style.backgroundColor = '#333333';
+    this.nameInput.style.border = '1px solid #666666';
+    this.nameInput.style.borderRadius = '4px';
+    this.nameInput.style.color = '#ffffff';
+    this.nameInput.style.fontFamily = 'monospace';
+
+    // Prevent event bubbling to Phaser
+    this.nameInput.addEventListener('keydown', (e) => e.stopPropagation());
+    this.nameInput.addEventListener('keyup', (e) => e.stopPropagation());
+    this.nameInput.addEventListener('keypress', (e) => e.stopPropagation());
+
+    this.formContainer.appendChild(this.nameInput);
+
+    // Email input
+    const emailLabel = document.createElement('label');
+    emailLabel.textContent = 'Email (optional):';
+    emailLabel.style.display = 'block';
+    emailLabel.style.marginBottom = '5px';
+    this.formContainer.appendChild(emailLabel);
+
+    this.emailInput = document.createElement('input');
+    this.emailInput.type = 'email';
+    this.emailInput.placeholder = 'your.email@example.com (optional)';
+    this.emailInput.style.width = '100%';
+    this.emailInput.style.padding = '8px';
+    this.emailInput.style.marginBottom = '15px';
+    this.emailInput.style.backgroundColor = '#333333';
+    this.emailInput.style.border = '1px solid #666666';
+    this.emailInput.style.borderRadius = '4px';
+    this.emailInput.style.color = '#ffffff';
+    this.emailInput.style.fontFamily = 'monospace';
+
+    // Prevent event bubbling to Phaser
+    this.emailInput.addEventListener('keydown', (e) => e.stopPropagation());
+    this.emailInput.addEventListener('keyup', (e) => e.stopPropagation());
+    this.emailInput.addEventListener('keypress', (e) => e.stopPropagation());
+
+    this.formContainer.appendChild(this.emailInput);
+
+    // Marketing consent checkbox
+    const consentContainer = document.createElement('div');
+    consentContainer.style.marginBottom = '20px';
+
+    this.consentCheckbox = document.createElement('input');
+    this.consentCheckbox.type = 'checkbox';
+    this.consentCheckbox.id = 'marketing-consent';
+    this.consentCheckbox.style.marginRight = '8px';
+    consentContainer.appendChild(this.consentCheckbox);
+
+    const consentLabel = document.createElement('label');
+    consentLabel.setAttribute('for', 'marketing-consent');
+    consentLabel.textContent = 'Email me about Inkie updates and promotions';
+    consentLabel.style.fontSize = '14px';
+    consentContainer.appendChild(consentLabel);
+
+    this.formContainer.appendChild(consentContainer);
+
+    // Buttons container
+    const buttonsContainer = document.createElement('div');
+    buttonsContainer.style.display = 'flex';
+    buttonsContainer.style.gap = '10px';
+    buttonsContainer.style.justifyContent = 'center';
+
+    // Cancel button (now first)
+    const cancelButton = document.createElement('button');
+    cancelButton.textContent = 'Cancel';
+    cancelButton.style.padding = '10px 20px';
+    cancelButton.style.backgroundColor = '#666666';
+    cancelButton.style.color = '#ffffff';
+    cancelButton.style.border = 'none';
+    cancelButton.style.borderRadius = '4px';
+    cancelButton.style.fontFamily = 'monospace';
+    cancelButton.style.cursor = 'pointer';
+    buttonsContainer.appendChild(cancelButton);
+
+    // Submit button (now second)
+    this.submitButton = document.createElement('button');
+    this.submitButton.textContent = 'JOIN LEADERBOARD';
+    this.submitButton.style.padding = '10px 20px';
+    this.submitButton.style.backgroundColor = '#00aa00';
+    this.submitButton.style.color = '#ffffff';
+    this.submitButton.style.border = 'none';
+    this.submitButton.style.borderRadius = '4px';
+    this.submitButton.style.fontFamily = 'monospace';
+    this.submitButton.style.fontWeight = 'bold';
+    this.submitButton.style.cursor = 'pointer';
+    buttonsContainer.appendChild(this.submitButton);
+
+    this.formContainer.appendChild(buttonsContainer);
+    document.body.appendChild(this.formContainer);
+
+    // Event listeners
+    this.submitButton.addEventListener('click', () => this.handleFormSubmit());
+    cancelButton.addEventListener('click', () => this.hidePlayerForm());
+
+    // Focus name input
+    this.nameInput.focus();
+
+    // Handle Enter key
+    this.nameInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        if (this.emailInput) this.emailInput.focus();
+      }
+    });
+
+    this.emailInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') this.handleFormSubmit();
+    });
+
+    // Handle Escape key
+    const escHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        this.hidePlayerForm();
+        document.removeEventListener('keydown', escHandler);
+      }
+    };
+    document.addEventListener('keydown', escHandler);
+  }
+
+  async handleFormSubmit() {
+    if (!this.nameInput || !this.emailInput || !this.consentCheckbox) return;
+
+    const name = this.nameInput.value.trim();
+    const email = this.emailInput.value.trim();
+    const consent = this.consentCheckbox.checked;
+
+    // Validation
+    if (!name) {
+      this.showFormError('Please enter your name');
+      return;
+    }
+
+    if (name.length < 2 || name.length > 20) {
+      this.showFormError('Name must be 2-20 characters');
+      return;
+    }
+
+    if (email && !this.isValidEmail(email)) {
+      this.showFormError('Please enter a valid email address');
+      return;
+    }
+
+    // Get the temporary score and save it with the player data
+    const tempScore = PlayerDataManager.getTemporaryScore();
+    const scores = tempScore > 0 ? [tempScore] : [];
+
+    // Save player data
+    const playerData = {
+      email: email || '',
+      name,
+      scores,
+      createdAt: new Date().toISOString(),
+      lastPlayed: new Date().toISOString(),
+      marketingConsent: consent
+    };
+
+    try {
+      // Save the player data with the score directly to avoid duplication
+      const playerDataWithScore = {
+        email: email || '',
+        name,
+        scores: tempScore > 0 ? [tempScore] : [],
+        createdAt: new Date().toISOString(),
+        lastPlayed: new Date().toISOString(),
+        marketingConsent: consent
+      };
+
+      localStorage.setItem('space_inkvaders_player', JSON.stringify(playerDataWithScore));
+      console.log('Player data saved with score:', playerDataWithScore);
+
+      // Submit to API separately without updating local data again
+      if (tempScore > 0) {
+        console.log('Submitting score to API only:', tempScore);
+        // Call the API submission directly instead of updatePlayerScore to avoid local duplication
+        void this.submitScoreToAPI(playerDataWithScore, tempScore);
+      }
+
+      // Clear temporary score
+      PlayerDataManager.clearTemporaryScore();
+
+      this.hidePlayerForm();
+
+      // Force refresh the leaderboard immediately to show the new local score
+      // Even if API submission is still pending, the local score will appear
+      console.log('Refreshing leaderboard after registration...');
+      await this.loadLeaderboard(true);
+      console.log('Leaderboard refresh completed, entries:', this.leaderboardData.length);
+
+      // Clear the cache to force fresh API fetch next time
+      this.leaderboardCache = undefined;
+    } catch (error) {
+      console.error('Failed to save player data:', error);
+      this.showFormError('Failed to save data');
+    }
+  }
+
+  showFormError(message: string) {
+    // Remove existing error
+    const existingError = this.formContainer?.querySelector('.error-message');
+    if (existingError) {
+      existingError.remove();
+    }
+
+    if (!this.formContainer) return;
+
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'error-message';
+    errorDiv.textContent = message;
+    errorDiv.style.color = '#ff4444';
+    errorDiv.style.fontSize = '14px';
+    errorDiv.style.marginTop = '10px';
+    errorDiv.style.textAlign = 'center';
+    this.formContainer.appendChild(errorDiv);
+  }
+
+  isValidEmail(email: string): boolean {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+  }
+
+  hidePlayerForm() {
+    // Remove HTML form elements
+    if (this.formContainer && this.formContainer.parentNode) {
+      this.formContainer.parentNode.removeChild(this.formContainer);
+    }
+    this.formContainer = undefined;
+    this.nameInput = undefined;
+    this.emailInput = undefined;
+    this.consentCheckbox = undefined;
+    this.submitButton = undefined;
+
+    // Remove Phaser overlay
+    if (this.formOverlay) {
+      this.formOverlay.destroy();
+      this.formOverlay = undefined;
+    }
+
+    this.showingForm = false;
+
+
+    // Resume auto-switching
+    if (this.autoSwitchTimer) {
+      this.autoSwitchTimer.paused = false;
+    }
+  }
+
+  startGame() {
+    // Force complete restart of Game scene to ensure wave 1 start
+    this.scene.stop('Game');
+    //this.scene.remove('Game');
+    this.scene.add('Game', GameScene, false);
+    this.scene.start('Game');
+  }
+
+  private async submitScoreToAPI(playerData: any, score: number) {
+    console.log('[Leaderboard] Submitting score to API:', score);
+
+    const submission = {
+      player_name: playerData.name,
+      player_email: playerData.email || 'anonymous@space-inkvaders.local',
+      score: score,
+      wave_reached: 1, // TODO: Pass actual wave from game
+      game_duration_seconds: 0, // TODO: Track game duration
+      weapons_collected: [] // TODO: Track collected weapons
+    };
+
+    try {
+      // Import LeaderboardAPI from the API module
+      const { LeaderboardAPI } = await import('../api/LeaderboardAPI');
+      const result = await LeaderboardAPI.submitScore(submission);
+      console.log('[Leaderboard] Score submitted to API successfully:', result);
+    } catch (error) {
+      console.error('[Leaderboard] API score submission failed:', error);
+    }
+  }
+
   shutdown() {
+    // Clean up form if it's showing
+    this.hidePlayerForm();
+
     // Clean up auto-switch timer when scene is shutdown
     if (this.autoSwitchTimer) {
       this.autoSwitchTimer.destroy();
