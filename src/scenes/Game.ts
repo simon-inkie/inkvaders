@@ -119,6 +119,15 @@ export class GameScene extends Phaser.Scene {
   private devSecondaryIndex = 0;
   private devWeaponUI?: Phaser.GameObjects.Text;
 
+  // Theme data passed from cutscenes
+  private gameTheme?: {
+    theme: string;
+    playerSprite: string;
+    playerFiringSprite: string;
+    enemySprites: string[];
+    backgroundMusic?: string;
+  };
+
   constructor() {
     super({ key: 'Game' });
   }
@@ -662,6 +671,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
   }
+
 
   createUI() {
     const dimensions = getGameDimensions();
