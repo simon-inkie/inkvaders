@@ -515,7 +515,13 @@ export class GameScene extends Phaser.Scene {
 
     // Create UI
     this.createUI();
-    
+
+    // Add Inkie logo at top center
+    const logo = this.add.image(dimensions.width / 2, 40, 'inkie-logo');
+    logo.setScale(0.4);
+    logo.setDepth(1000);
+
+
     // Create weapon UI
     this.createWeaponUI();
 

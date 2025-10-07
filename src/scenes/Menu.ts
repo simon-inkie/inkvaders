@@ -24,6 +24,11 @@ export class MenuScene extends Phaser.Scene {
    // this.scene.start('Leaderboard');
     //return;
 
+    // Add Inkie logo at top center
+    const logo = this.add.image(width / 2, 40, 'inkie-logo');
+    logo.setScale(0.4);
+    logo.setDepth(1000);
+
     // Title - Classic retro style
     const title = this.add.text(width / 2, height / 4, 'SPACE INK-VADERS', {
       fontSize: '48px',
@@ -109,6 +114,21 @@ export class MenuScene extends Phaser.Scene {
       fontFamily: 'monospace'
     }).setOrigin(0, 0.5);
 
+
+    // Inkie website link button
+    const websiteLink = this.add.text(width / 2, height - 90, 'www.inkie.ink', {
+      fontSize: '16px',
+      color: '#00aaff',
+      fontFamily: 'monospace',
+      backgroundColor: '#003344',
+      padding: { x: 12, y: 6 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    websiteLink.on('pointerover', () => websiteLink.setTint(0xcccccc));
+    websiteLink.on('pointerout', () => websiteLink.clearTint());
+    websiteLink.on('pointerdown', () => {
+      window.open('https://www.inkie.ink/sign-up', '_blank');
+    });
 
     // Keyboard instructions
   /* this.add.text(width / 2, height - 50, 'ENTER=Play | L=Leaderboard', {
