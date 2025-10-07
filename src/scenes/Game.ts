@@ -432,6 +432,17 @@ export class GameScene extends Phaser.Scene {
         this.updateDevWeaponUI();
       });
       
+      this.input.keyboard!.on('keydown-R', () => {
+        console.log('Reducing aliens to one for cutscene testing...');
+        const alienArray = this.invaders.children.entries as Phaser.Physics.Arcade.Sprite[];
+        // Keep only the first alien, destroy the rest
+        for (let i = 1; i < alienArray.length; i++) {
+          alienArray[i].destroy();
+        }
+      });
+  
+
+      
       // Utility weapon cycling removed - weapons moved to secondary slot
       this.updateDevWeaponUI();
     }
@@ -512,6 +523,8 @@ export class GameScene extends Phaser.Scene {
 
     // Weapon drop collisions
     this.physics.add.overlap(this.player, this.weaponDrops, this.collectWeaponDrop as any, undefined, this);
+    
+
 
     // Create UI
     this.createUI();
@@ -2294,6 +2307,14 @@ export class GameScene extends Phaser.Scene {
       const playerKey = themeManager.getCurrentAssetKey('player');
       this.player.setTexture(playerKey);
       console.log(`✅ Player texture updated to: ${playerKey}`);
+
+      // Reconfigure physics body to match new sprite dimensions
+      this.player.setDisplaySize(72 , 96);
+      this.player.setOrigin(0.5, 0.5);
+      this.player.body?.setSize(64, 48);
+      this.player.setBounce(0);
+      this.player.setDragX(800);
+      console.log('✅ Player physics body reconfigured for new sprite');
     }
   }
 
