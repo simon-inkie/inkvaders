@@ -617,6 +617,39 @@ export class LeaderboardScene extends Phaser.Scene {
     subtitle.style.lineHeight = '1.4';
     this.formContainer.appendChild(subtitle);
 
+    // Competition info
+    const competitionInfo = document.createElement('div');
+    competitionInfo.style.backgroundColor = '#333333';
+    competitionInfo.style.border = '1px solid #ff6b35';
+    competitionInfo.style.borderRadius = '6px';
+    competitionInfo.style.padding = '15px';
+    competitionInfo.style.marginBottom = '20px';
+    competitionInfo.style.textAlign = 'center';
+
+    const compTitle = document.createElement('div');
+    compTitle.textContent = '🎯 OCTOBER COMPETITION 🎯';
+    compTitle.style.fontSize = '16px';
+    compTitle.style.fontWeight = 'bold';
+    compTitle.style.color = '#ff6b35';
+    compTitle.style.marginBottom = '8px';
+    competitionInfo.appendChild(compTitle);
+
+    const compPrize = document.createElement('div');
+    compPrize.textContent = 'Highest score this month wins a custom level designed for them!';
+    compPrize.style.fontSize = '14px';
+    compPrize.style.color = '#ffff00';
+    compPrize.style.marginBottom = '8px';
+    competitionInfo.appendChild(compPrize);
+
+    const compDetails = document.createElement('div');
+    compDetails.textContent = 'The winner will receive a custom Space Ink-Vaders game level designed with their name, brand, or company theme';
+    compDetails.style.fontSize = '12px';
+    compDetails.style.color = '#cccccc';
+    compDetails.style.lineHeight = '1.3';
+    competitionInfo.appendChild(compDetails);
+
+    this.formContainer.appendChild(competitionInfo);
+
     // Name input
     const nameLabel = document.createElement('label');
     nameLabel.textContent = 'Display Name:';
