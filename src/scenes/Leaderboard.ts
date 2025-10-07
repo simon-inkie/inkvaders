@@ -27,7 +27,8 @@ export class LeaderboardScene extends Phaser.Scene {
   // Player input form elements
   private nameInput?: HTMLInputElement;
   private emailInput?: HTMLInputElement;
-  private consentCheckbox?: HTMLInputElement;
+  private termsCheckbox?: HTMLInputElement;
+  private marketingCheckbox?: HTMLInputElement;
   private submitButton?: HTMLButtonElement;
   private formContainer?: HTMLDivElement;
   private formOverlay?: Phaser.GameObjects.Rectangle;
@@ -66,8 +67,13 @@ export class LeaderboardScene extends Phaser.Scene {
     this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000022);
     this.createStarField(dimensions);
 
+    // Add Inkie logo at top center
+    const logo = this.add.image(centerX, 40, 'inkie-logo');
+    logo.setScale(0.4);
+    logo.setDepth(1000);
+
     // Title
-    this.add.text(centerX, 80, 'SPACE INK-VADERS', {
+    this.add.text(centerX, 110, 'SPACE INK-VADERS', {
       fontSize: '42px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -76,14 +82,14 @@ export class LeaderboardScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Subtitle
-    this.add.text(centerX, 130, 'LEADERBOARD', {
+    this.add.text(centerX, 160, 'LEADERBOARD', {
       fontSize: '28px',
       color: '#ffffff',
       fontFamily: 'monospace'
     }).setOrigin(0.5);
 
     // Status text (Today vs All Time) - no longer interactive
-    this.statusText = this.add.text(centerX, 170, 'TODAY\'S SCORES', {
+    this.statusText = this.add.text(centerX, 200, 'TODAY\'S SCORES', {
       fontSize: '16px',
       color: '#ffff00',
       fontFamily: 'monospace',
@@ -92,7 +98,7 @@ export class LeaderboardScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Create entries container
-    this.entriesContainer = this.add.container(centerX, 250);
+    this.entriesContainer = this.add.container(centerX, 270);
 
     // Load and display leaderboard
     void this.loadLeaderboard();
@@ -433,7 +439,7 @@ export class LeaderboardScene extends Phaser.Scene {
   }
 
   createNavigationButtons(dimensions: { width: number; height: number }) {
-    const buttonY = dimensions.height - 80;
+    const buttonY = dimensions.height - 120;
     const centerX = dimensions.width / 2;
 
     // Play Again button
@@ -449,8 +455,23 @@ export class LeaderboardScene extends Phaser.Scene {
     this.playAgainButton.on('pointerover', () => this.playAgainButton?.setTint(0xcccccc));
     this.playAgainButton.on('pointerout', () => this.playAgainButton?.clearTint());
 */
+    // Inkie website link button
+    const websiteLink = this.add.text(centerX, buttonY + 95, 'www.inkie.ink', {
+      fontSize: '16px',
+      color: '#00aaff',
+      fontFamily: 'monospace',
+      backgroundColor: '#003344',
+      padding: { x: 12, y: 6 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    websiteLink.on('pointerover', () => websiteLink.setTint(0xcccccc));
+    websiteLink.on('pointerout', () => websiteLink.clearTint());
+    websiteLink.on('pointerdown', () => {
+      window.open('https://www.inkie.ink/sign-up', '_blank');
+    });
+
     // Main Menu button
-    this.mainMenuButton = this.add.text(centerX, buttonY, 'MAIN MENU', {
+    this.mainMenuButton = this.add.text(centerX, buttonY + 35, 'MAIN MENU', {
       fontSize: '20px',
       color: '#ffffff',
       fontFamily: 'monospace',
@@ -499,7 +520,7 @@ export class LeaderboardScene extends Phaser.Scene {
 
   createPlayerRegistrationSection(dimensions: { width: number; height: number }) {
     const centerX = dimensions.width / 2;
-    const formY = dimensions.height - 180;
+    const formY = dimensions.height - 560;
 
     // Add "Join Leaderboard" text
     this.add.text(centerX, formY - 30, 'Want to join the leaderboard?', {
@@ -624,14 +645,14 @@ export class LeaderboardScene extends Phaser.Scene {
 
     // Email input
     const emailLabel = document.createElement('label');
-    emailLabel.textContent = 'Email (optional):';
+    emailLabel.textContent = 'Email:';
     emailLabel.style.display = 'block';
     emailLabel.style.marginBottom = '5px';
     this.formContainer.appendChild(emailLabel);
 
     this.emailInput = document.createElement('input');
     this.emailInput.type = 'email';
-    this.emailInput.placeholder = 'your.email@example.com (optional)';
+    this.emailInput.placeholder = 'your.email@example.com';
     this.emailInput.style.width = '100%';
     this.emailInput.style.padding = '8px';
     this.emailInput.style.marginBottom = '15px';
@@ -648,23 +669,64 @@ export class LeaderboardScene extends Phaser.Scene {
 
     this.formContainer.appendChild(this.emailInput);
 
-    // Marketing consent checkbox
-    const consentContainer = document.createElement('div');
-    consentContainer.style.marginBottom = '20px';
+    // Terms checkbox (required)
+    const termsContainer = document.createElement('div');
+    termsContainer.style.marginBottom = '12px';
+    termsContainer.style.display = 'flex';
+    termsContainer.style.alignItems = 'flex-start';
 
-    this.consentCheckbox = document.createElement('input');
-    this.consentCheckbox.type = 'checkbox';
-    this.consentCheckbox.id = 'marketing-consent';
-    this.consentCheckbox.style.marginRight = '8px';
-    consentContainer.appendChild(this.consentCheckbox);
+    this.termsCheckbox = document.createElement('input');
+    this.termsCheckbox.type = 'checkbox';
+    this.termsCheckbox.id = 'terms-consent';
+    this.termsCheckbox.style.marginRight = '8px';
+    this.termsCheckbox.style.marginTop = '2px';
+    this.termsCheckbox.style.flexShrink = '0';
+    termsContainer.appendChild(this.termsCheckbox);
 
-    const consentLabel = document.createElement('label');
-    consentLabel.setAttribute('for', 'marketing-consent');
-    consentLabel.textContent = 'Email me about Inkie updates and promotions';
-    consentLabel.style.fontSize = '14px';
-    consentContainer.appendChild(consentLabel);
+    const termsLabel = document.createElement('label');
+    termsLabel.setAttribute('for', 'terms-consent');
+    termsLabel.style.fontSize = '14px';
+    termsLabel.style.lineHeight = '1.4';
 
-    this.formContainer.appendChild(consentContainer);
+    const termsText = document.createElement('span');
+    termsText.textContent = 'I agree to the ';
+    termsLabel.appendChild(termsText);
+
+    const termsLink = document.createElement('a');
+    termsLink.href = 'https://www.inkie.ink/space-ink-vaders-oct-competition';
+    termsLink.target = '_blank';
+    termsLink.textContent = 'terms and conditions';
+    termsLink.style.color = '#00aaff';
+    termsLink.style.textDecoration = 'underline';
+    termsLink.style.cursor = 'pointer';
+    termsLabel.appendChild(termsLink);
+
+    termsContainer.appendChild(termsLabel);
+    this.formContainer.appendChild(termsContainer);
+
+    // Marketing consent checkbox (optional)
+    const marketingContainer = document.createElement('div');
+    marketingContainer.style.marginBottom = '20px';
+    marketingContainer.style.display = 'flex';
+    marketingContainer.style.alignItems = 'flex-start';
+
+    this.marketingCheckbox = document.createElement('input');
+    this.marketingCheckbox.type = 'checkbox';
+    this.marketingCheckbox.id = 'marketing-consent';
+    this.marketingCheckbox.style.marginRight = '8px';
+    this.marketingCheckbox.style.marginTop = '2px';
+    this.marketingCheckbox.style.flexShrink = '0';
+    marketingContainer.appendChild(this.marketingCheckbox);
+
+    const marketingLabel = document.createElement('label');
+    marketingLabel.setAttribute('for', 'marketing-consent');
+    marketingLabel.textContent = 'Let Inkie invade my inbox (nicely). Marketing tips, startup survival stories\n*unsubscribe any time';
+    marketingLabel.style.fontSize = '14px';
+    marketingLabel.style.lineHeight = '1.4';
+    marketingLabel.style.whiteSpace = 'pre-wrap';
+    marketingContainer.appendChild(marketingLabel);
+
+    this.formContainer.appendChild(marketingContainer);
 
     // Buttons container
     const buttonsContainer = document.createElement('div');
@@ -729,11 +791,12 @@ export class LeaderboardScene extends Phaser.Scene {
   }
 
   async handleFormSubmit() {
-    if (!this.nameInput || !this.emailInput || !this.consentCheckbox) return;
+    if (!this.nameInput || !this.emailInput || !this.termsCheckbox || !this.marketingCheckbox) return;
 
     const name = this.nameInput.value.trim();
     const email = this.emailInput.value.trim();
-    const consent = this.consentCheckbox.checked;
+    const termsAccepted = this.termsCheckbox.checked;
+    const marketingConsent = this.marketingCheckbox.checked;
 
     // Validation
     if (!name) {
@@ -746,8 +809,18 @@ export class LeaderboardScene extends Phaser.Scene {
       return;
     }
 
-    if (email && !this.isValidEmail(email)) {
+    if (!email) {
+      this.showFormError('Please enter your email address');
+      return;
+    }
+
+    if (!this.isValidEmail(email)) {
       this.showFormError('Please enter a valid email address');
+      return;
+    }
+
+    if (!termsAccepted) {
+      this.showFormError('Please accept the terms and conditions');
       return;
     }
 
@@ -762,7 +835,7 @@ export class LeaderboardScene extends Phaser.Scene {
       scores,
       createdAt: new Date().toISOString(),
       lastPlayed: new Date().toISOString(),
-      marketingConsent: consent
+      marketingConsent: marketingConsent
     };
 
     try {
@@ -773,7 +846,7 @@ export class LeaderboardScene extends Phaser.Scene {
         scores: tempScore > 0 ? [tempScore] : [],
         createdAt: new Date().toISOString(),
         lastPlayed: new Date().toISOString(),
-        marketingConsent: consent
+        marketingConsent: marketingConsent
       };
 
       localStorage.setItem('space_inkvaders_player', JSON.stringify(playerDataWithScore));
@@ -837,7 +910,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.formContainer = undefined;
     this.nameInput = undefined;
     this.emailInput = undefined;
-    this.consentCheckbox = undefined;
+    this.marketingCheckbox = undefined;
     this.submitButton = undefined;
 
     // Remove Phaser overlay
@@ -872,7 +945,8 @@ export class LeaderboardScene extends Phaser.Scene {
       score: score,
       wave_reached: 1, // TODO: Pass actual wave from game
       game_duration_seconds: 0, // TODO: Track game duration
-      weapons_collected: [] // TODO: Track collected weapons
+      weapons_collected: [], // TODO: Track collected weapons
+      marketing_consent: playerData.marketingConsent || false
     };
 
     try {

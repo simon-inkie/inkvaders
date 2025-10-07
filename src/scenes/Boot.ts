@@ -40,6 +40,9 @@ export class BootScene extends Phaser.Scene {
       loadingText.destroy();
     });
 
+    // Load Inkie logo
+    this.load.image('inkie-logo', 'assets/inkie-ink-splat-logo-small.png');
+
     // Initialize audio manager and load audio files
     this.loadAudioAssets();
 

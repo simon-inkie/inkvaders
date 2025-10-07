@@ -20,11 +20,16 @@ export class ResultsScene extends Phaser.Scene {
 
   create() {
     const { width, height } = this.cameras.main;
-    
+
+    // Add Inkie logo at top center
+    const logo = this.add.image(width / 2, 40, 'inkie-logo');
+    logo.setScale(0.4);;
+    logo.setDepth(1000);
+
     // Since we cleared player data, we can't check previous high score easily
     // For lead gen, we'll just celebrate any decent score
     const isNewHighScore = this.score > 1000; // Celebrate scores above 1000
-    
+
     this.add.text(width / 2, height / 2 - 100, 'GAME OVER', {
       fontSize: '64px',
       color: '#ff0044',
