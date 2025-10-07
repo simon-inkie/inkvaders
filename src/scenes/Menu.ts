@@ -40,7 +40,7 @@ export class MenuScene extends Phaser.Scene {
     // Player info
     const playerData = PlayerDataManager.getPlayerData();
     if (playerData) {
-      this.playerInfoText = this.add.text(width / 2, height / 2 - 120, 
+      this.playerInfoText = this.add.text(width / 2, height / 2 - 120,
         `Best Score: ${PlayerDataManager.getTopScore().toLocaleString()}`, {
         fontSize: '16px',
         color: '#00ff88',
@@ -49,8 +49,21 @@ export class MenuScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
+    // Competition info
+    this.add.text(width / 2, height / 2 - 260, '🎯 OCTOBER COMPETITION 🎯', {
+      fontSize: '18px',
+      color: '#ff6b35',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
+    this.add.text(width / 2, height / 2 - 240, 'Highest score this month wins a custom level designed for them!', {
+      fontSize: '14px',
+      color: '#ffff00',
+      fontFamily: 'monospace'
+    }).setOrigin(0.5);
+
     // Play button
-    this.playButton = this.add.text(width / 2, height / 2 - 50, 'PLAY GAME', {
+    this.playButton = this.add.text(width / 2, height / 2 - 30, 'PLAY GAME', {
       fontSize: '28px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -60,7 +73,7 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
     // Leaderboard button
-    this.leaderboardButton = this.add.text(width / 2, height / 2 + 20, 'LEADERBOARD', {
+    this.leaderboardButton = this.add.text(width / 2, height / 2 + 40, 'LEADERBOARD', {
       fontSize: '20px',
       color: '#ffffff',
       fontFamily: 'monospace',
