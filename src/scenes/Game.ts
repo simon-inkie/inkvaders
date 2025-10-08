@@ -42,6 +42,22 @@ export class GameScene extends Phaser.Scene {
   private mouseX = 0;
   private isMouseDown = false;
 
+  // Mobile control zones (invisible)
+  private mobileZones?: {
+    leftZone?: Phaser.GameObjects.Rectangle;
+    rightZone?: Phaser.GameObjects.Rectangle;
+    fireZone?: Phaser.GameObjects.Rectangle;
+    weaponZone?: Phaser.GameObjects.Rectangle;
+  };
+
+  // Mobile input state
+  private mobileMovingLeft = false;
+  private mobileMovingRight = false;
+  private mobileFiring = false;
+
+  // Mobile tutorial overlay
+  private mobileTutorialOverlay?: Phaser.GameObjects.Container;
+
   private score = 0;
   private lives = GAME_MECHANICS.player.startingLives;
   private wave = 1;
@@ -725,14 +741,19 @@ export class GameScene extends Phaser.Scene {
     // Create power bar
     this.createPowerBar(dimensions);
 
-
+    // Create mobile controls if on mobile device
+    if (this.isMobileDevice()) {
+      this.mobileZones = {};
+      this.createMobileZones(dimensions);
+      this.showMobileTutorial();
+    } else {
+      // Show keyboard controls hint for desktop
       this.add.text(dimensions.width / 2, dimensions.height - 16, 'Right Arrow = Right, Left Arrow = Left, Space = Primary Weapon, X = Secondary Weapon', {
         fontSize: '14px',
         color: '#666666',
         fontFamily: 'monospace'
       }).setOrigin(0.5);
-  
-    
+    }
   }
 
   createPowerBar(dimensions: { width: number; height: number }) {
@@ -784,10 +805,202 @@ export class GameScene extends Phaser.Scene {
     this.powerBarFill.fillRect(barX, barY, fillWidth, barHeight);
   }
 
+  private isMobileDevice(): boolean {
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+           (window.innerWidth <= 768 && window.innerHeight <= 1024);
+  }
+
+  createMobileZones(dimensions: { width: number; height: number }) {
+    const zoneAlpha = 0.01; // Nearly invisible for debugging
+
+    // Left edge zone for left movement (left 25% of screen, full height)
+    this.mobileZones!.leftZone = this.add.rectangle(
+      dimensions.width * 0.125, dimensions.height * 0.5,
+      dimensions.width * 0.25, dimensions.height, 0x00ff00, zoneAlpha
+    );
+    this.mobileZones!.leftZone.setInteractive();
+    this.mobileZones!.leftZone.setDepth(50);
+
+    // Right edge zone for right movement (right 25% of screen, full height)
+    this.mobileZones!.rightZone = this.add.rectangle(
+      dimensions.width * 0.875, dimensions.height * 0.5,
+      dimensions.width * 0.25, dimensions.height, 0xff0000, zoneAlpha
+    );
+    this.mobileZones!.rightZone.setInteractive();
+    this.mobileZones!.rightZone.setDepth(50);
+
+    // Bottom center zone for firing (bottom 50% of screen, center 60%)
+    this.mobileZones!.fireZone = this.add.rectangle(
+      dimensions.width * 0.5, dimensions.height * 0.75,
+      dimensions.width * 0.6, dimensions.height * 0.5, 0x0000ff, zoneAlpha
+    );
+    this.mobileZones!.fireZone.setInteractive();
+    this.mobileZones!.fireZone.setDepth(50);
+
+    // Top center zone for secondary weapon (top 50% of screen, center 60%)
+    this.mobileZones!.weaponZone = this.add.rectangle(
+      dimensions.width * 0.5, dimensions.height * 0.25,
+      dimensions.width * 0.6, dimensions.height * 0.5, 0xff00ff, zoneAlpha
+    );
+    this.mobileZones!.weaponZone.setInteractive();
+    this.mobileZones!.weaponZone.setDepth(50);
+
+    // Set up event handlers
+    this.setupMobileZones();
+  }
+
+  setupMobileZones() {
+    if (!this.mobileZones) return;
+
+    // Movement zones
+    this.mobileZones.leftZone!.on('pointerdown', () => { this.mobileMovingLeft = true; });
+    this.mobileZones.leftZone!.on('pointerup', () => { this.mobileMovingLeft = false; });
+    this.mobileZones.leftZone!.on('pointerout', () => { this.mobileMovingLeft = false; });
+
+    this.mobileZones.rightZone!.on('pointerdown', () => { this.mobileMovingRight = true; });
+    this.mobileZones.rightZone!.on('pointerup', () => { this.mobileMovingRight = false; });
+    this.mobileZones.rightZone!.on('pointerout', () => { this.mobileMovingRight = false; });
+
+    // Fire zone
+    this.mobileZones.fireZone!.on('pointerdown', () => { this.mobileFiring = true; });
+    this.mobileZones.fireZone!.on('pointerup', () => { this.mobileFiring = false; });
+
+    // Weapon zone (secondary weapon)
+    this.mobileZones.weaponZone!.on('pointerdown', () => { this.triggerSecondaryWeapon(); });
+  }
+
+  showMobileTutorial() {
+    const dimensions = getGameDimensions();
+
+    // Create tutorial overlay
+    this.mobileTutorialOverlay = this.add.container(0, 0);
+
+    // Semi-transparent background
+    const bg = this.add.rectangle(dimensions.width / 2, dimensions.height / 2,
+      dimensions.width, dimensions.height, 0x000000, 0.8);
+    this.mobileTutorialOverlay.add(bg);
+
+    // Left zone indicator (full height)
+    const leftZone = this.add.rectangle(dimensions.width * 0.125, dimensions.height * 0.5,
+      dimensions.width * 0.25, dimensions.height, 0x00ff00, 0.3);
+    leftZone.setStrokeStyle(3, 0x00ff00);
+    this.mobileTutorialOverlay.add(leftZone);
+
+    const leftText = this.add.text(dimensions.width * 0.125, dimensions.height * 0.5,
+      'MOVE\nLEFT', { fontSize: '24px', color: '#ffffff', align: 'center' });
+    leftText.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(leftText);
+
+    // Right zone indicator (full height)
+    const rightZone = this.add.rectangle(dimensions.width * 0.875, dimensions.height * 0.5,
+      dimensions.width * 0.25, dimensions.height, 0xff0000, 0.3);
+    rightZone.setStrokeStyle(3, 0xff0000);
+    this.mobileTutorialOverlay.add(rightZone);
+
+    const rightText = this.add.text(dimensions.width * 0.875, dimensions.height * 0.5,
+      'MOVE\nRIGHT', { fontSize: '24px', color: '#ffffff', align: 'center' });
+    rightText.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(rightText);
+
+    // Fire zone indicator (bottom 50% height)
+    const fireZone = this.add.rectangle(dimensions.width * 0.5, dimensions.height * 0.75,
+      dimensions.width * 0.5, dimensions.height * 0.5, 0x0000ff, 0.3);
+    fireZone.setStrokeStyle(3, 0x0000ff);
+    this.mobileTutorialOverlay.add(fireZone);
+
+    const fireText = this.add.text(dimensions.width * 0.5, dimensions.height * 0.75,
+      'FIRE', { fontSize: '32px', color: '#ffffff' });
+    fireText.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(fireText);
+
+    // Weapon zone indicator (top 50% height)
+    const weaponZone = this.add.rectangle(dimensions.width * 0.5, dimensions.height * 0.25,
+      dimensions.width * 0.5, dimensions.height * 0.5, 0xff00ff, 0.3);
+    weaponZone.setStrokeStyle(3, 0xff00ff);
+    this.mobileTutorialOverlay.add(weaponZone);
+
+    const weaponText = this.add.text(dimensions.width * 0.5, dimensions.height * 0.25,
+      'SECONDARY\nWEAPON', { fontSize: '20px', color: '#ffffff', align: 'center' });
+    weaponText.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(weaponText);
+
+    // Title
+    const title = this.add.text(dimensions.width / 2, dimensions.height * 0.05,
+      'MOBILE CONTROLS', { fontSize: '36px', color: '#ffff00' });
+    title.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(title);
+
+    // Tap to continue
+    const continueText = this.add.text(dimensions.width / 2, dimensions.height * 0.95,
+      'Tap anywhere to continue', { fontSize: '20px', color: '#cccccc' });
+    continueText.setOrigin(0.5);
+    this.mobileTutorialOverlay.add(continueText);
+
+    // Make overlay interactive to dismiss
+    bg.setInteractive();
+    bg.on('pointerdown', () => {
+      this.hideMobileTutorial();
+    });
+
+    this.mobileTutorialOverlay.setDepth(1000);
+  }
+
+  hideMobileTutorial() {
+    if (this.mobileTutorialOverlay) {
+      this.mobileTutorialOverlay.destroy();
+      this.mobileTutorialOverlay = undefined;
+    }
+  }
+
+  triggerSecondaryWeapon() {
+    // Trigger secondary weapon (X key functionality)
+    if (this.secondaryWeapon === 'lightningChain' && this.lightningChainCharges > 0) {
+      this.triggerLightningChain();
+      this.lightningChainCharges--;
+      if (this.lightningChainCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'nuke' && this.nukeCharges > 0) {
+      this.triggerNuke();
+      this.nukeCharges--;
+      if (this.nukeCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'teleportStrike' && this.teleportStrikeCharges > 0) {
+      this.triggerTeleportStrike();
+      this.teleportStrikeCharges--;
+      if (this.teleportStrikeCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'timeFreeze' && this.timeFreezeCharges > 0) {
+      this.activateTimeFreezePowerUp();
+      this.timeFreezeCharges--;
+      if (this.timeFreezeCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    } else if (this.secondaryWeapon === 'barrierRegen' && this.barrierRegenCharges > 0) {
+      this.activateBarrierRegenPowerUp();
+      this.barrierRegenCharges--;
+      if (this.barrierRegenCharges <= 0) {
+        this.secondaryWeapon = null;
+        this.clearWeaponGlow('secondary');
+        if (this.powerUpUI) this.powerUpUI.setText('');
+      }
+    }
+  }
+
   update() {
     // Only allow player movement if game is started and player exists (prevents movement during game over and cutscenes)
     if (this.gameStarted && this.player && this.player.body) {
-      // Player movement (keyboard OR mouse)
+      // Player movement (keyboard OR mouse OR mobile)
       let moving = false;
 
       // Keyboard controls
@@ -798,6 +1011,16 @@ export class GameScene extends Phaser.Scene {
         this.player.setVelocityX(CONFIG.PLAYER_SPEED);
         moving = true;
       }
+
+      // Mobile controls (override keyboard if active)
+      if (this.mobileMovingLeft) {
+        this.player.setVelocityX(-CONFIG.PLAYER_SPEED);
+        moving = true;
+      } else if (this.mobileMovingRight) {
+        this.player.setVelocityX(CONFIG.PLAYER_SPEED);
+        moving = true;
+      }
+
 
       // Mouse controls (override keyboard if mouse is active and enabled)
       if (CONFIG.MOUSE_CONTROLS && this.mouseX > 0) {
@@ -821,8 +1044,8 @@ export class GameScene extends Phaser.Scene {
       }
     } // End gameStarted and player exists check
 
-    // Firing (keyboard OR mouse if enabled) - now allowed during cutscenes
-  if (Phaser.Input.Keyboard.JustDown(this.fireKey) || (CONFIG.MOUSE_CONTROLS && this.isMouseDown)) {
+    // Firing (keyboard OR mouse OR mobile) - now allowed during cutscenes
+  if (Phaser.Input.Keyboard.JustDown(this.fireKey) || (CONFIG.MOUSE_CONTROLS && this.isMouseDown) || this.mobileFiring) {
     if (this.activePowerUp === 'fullAuto') {
       // Full auto: handled by holding fire, see below
     } else if (this.activePowerUp === 'burst') {
@@ -831,6 +1054,9 @@ export class GameScene extends Phaser.Scene {
       this.tryFireBullet();
       if (CONFIG.MOUSE_CONTROLS) {
         this.isMouseDown = false; // Prevent rapid fire from held mouse
+      }
+      if (this.mobileFiring) {
+        this.mobileFiring = false; // Prevent rapid fire from held mobile button
       }
     }
   }
