@@ -37,6 +37,7 @@ export class GameScene extends Phaser.Scene {
   // Cutscene text elements
   private cutsceneWaveText?: Phaser.GameObjects.Text;
   private cutsceneReadyText?: Phaser.GameObjects.Text;
+  private cutsceneSubtitleText?: Phaser.GameObjects.Text;
   
   // Mouse controls
   private mouseX = 0;
@@ -1062,7 +1063,7 @@ export class GameScene extends Phaser.Scene {
   }
   // Full auto: continuous fire while held - now allowed during cutscenes
   if (this.activePowerUp === 'fullAuto') {
-    if ((this.fireKey.isDown || (CONFIG.MOUSE_CONTROLS && this.isMouseDown))) {
+    if ((this.fireKey.isDown || (CONFIG.MOUSE_CONTROLS && this.isMouseDown) || this.mobileFiring)) {
       const now = this.time.now;
       if (!this.lastFireTime || now - this.lastFireTime > 100) { // 100ms = 10 shots/sec
         if (this.currentPower >= 8) { // Reduced from 10 to 8
@@ -2406,6 +2407,16 @@ export class GameScene extends Phaser.Scene {
   showCompetitorCutscene() {
     const dimensions = getGameDimensions();
 
+    // Clear any existing cutscene text first (fix for wave 3 get ready message sticking)
+    if (this.cutsceneWaveText) {
+      this.cutsceneWaveText.destroy();
+      this.cutsceneWaveText = undefined;
+    }
+    if (this.cutsceneReadyText) {
+      this.cutsceneReadyText.destroy();
+      this.cutsceneReadyText = undefined;
+    }
+
     // Start wave music after cutscene
     try {
       console.log('🎵 Playing wave music for wave', this.wave);
@@ -2491,7 +2502,7 @@ export class GameScene extends Phaser.Scene {
       fontFamily: 'monospace'
     }).setOrigin(0.5).setDepth(1000);
 
-    this.cutsceneReadyText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 100, 'COMPETITOR CARNAGE!', {
+    this.cutsceneSubtitleText = this.add.text(dimensions.width / 2, dimensions.height / 2 + 100, 'COMPETITOR CARNAGE!', {
       fontSize: '32px',
       color: '#ff8800',
       fontFamily: 'monospace'
@@ -2505,7 +2516,7 @@ export class GameScene extends Phaser.Scene {
 
     // Flash effect
     this.tweens.add({
-      targets: [this.cutsceneWaveText, this.cutsceneReadyText, subtitleText],
+      targets: [this.cutsceneWaveText, this.cutsceneReadyText],
       alpha: 0.3,
       duration: 300,
       yoyo: true,
@@ -2518,10 +2529,17 @@ export class GameScene extends Phaser.Scene {
           this.cutsceneWaveText.destroy();
           this.cutsceneWaveText = undefined;
         }
+        
         if (this.cutsceneReadyText) {
           this.cutsceneReadyText.destroy();
           this.cutsceneReadyText = undefined;
         }
+        
+        if (this.cutsceneSubtitleText) {
+          this.cutsceneSubtitleText.destroy();
+          this.cutsceneSubtitleText = undefined;
+        }
+
         if (subtitleText) {
           subtitleText.destroy();
         }
@@ -2796,7 +2814,7 @@ export class GameScene extends Phaser.Scene {
     this.createCompetitorBarriers(dimensions);
 
     // Step 4: Fade in competitor background after barriers appear
-    this.time.delayedCall(1000, () => {
+    this.time.delayedCall(10, () => {
       console.log('🌆 Fading in competitor background');
       this.fadeInCompetitorBackground(dimensions);
     });
