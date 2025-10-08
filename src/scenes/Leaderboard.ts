@@ -71,6 +71,14 @@ export class LeaderboardScene extends Phaser.Scene {
     const logo = this.add.image(centerX, 40, 'inkie-logo');
     logo.setScale(0.4);
     logo.setDepth(1000);
+    logo.setInteractive({ useHandCursor: true });
+
+    // Logo hover effects and click handler
+    logo.on('pointerover', () => logo.setScale(0.45));
+    logo.on('pointerout', () => logo.setScale(0.4));
+    logo.on('pointerdown', () => {
+      window.open('https://inkie.ink/sign-up', '_blank');
+    });
 
     // Title
     this.add.text(centerX, 110, 'SPACE INK-VADERS', {
@@ -241,19 +249,28 @@ export class LeaderboardScene extends Phaser.Scene {
       return;
     }
 
-    const existingKeys = new Set(this.leaderboardData.map((entry) => `${entry.name}|${entry.score}|${entry.date}`));
+    // Create existing keys using a more robust format - normalize dates to just the date part
+    const existingKeys = new Set(this.leaderboardData.map((entry) => {
+      const entryDate = entry.date ? entry.date.split('T')[0] : '';
+      return `${entry.name}|${entry.score}|${entryDate}`;
+    }));
 
     playerData.scores.forEach((score) => {
-      const key = `${playerData.name}|${score}|${playerData.lastPlayed}`;
+      // Use the same normalized date format for the key
+      const scoreDate = playerData.lastPlayed ? playerData.lastPlayed.split('T')[0] : '';
+      const key = `${playerData.name}|${score}|${scoreDate}`;
+
       if (existingKeys.has(key)) {
+        console.log(`Skipping duplicate score: ${key}`);
         return;
       }
 
+      console.log(`Adding local score: ${key}`);
       this.leaderboardData.push({
         name: playerData.name,
         email: playerData.email,
         score,
-        date: playerData.lastPlayed,
+        date: playerData.lastPlayed || new Date().toISOString(),
         isLocal: true
       });
     });
