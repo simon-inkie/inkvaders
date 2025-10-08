@@ -28,6 +28,14 @@ export class MenuScene extends Phaser.Scene {
     const logo = this.add.image(width / 2, 40, 'inkie-logo');
     logo.setScale(0.4);
     logo.setDepth(1000);
+    logo.setInteractive({ useHandCursor: true });
+
+    // Logo hover effects and click handler
+    logo.on('pointerover', () => logo.setScale(0.45));
+    logo.on('pointerout', () => logo.setScale(0.4));
+    logo.on('pointerdown', () => {
+      window.open('https://inkie.ink/sign-up', '_blank');
+    });
 
     // Title - Classic retro style
     const title = this.add.text(width / 2, height / 4, 'SPACE INK-VADERS', {

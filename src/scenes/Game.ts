@@ -533,6 +533,14 @@ export class GameScene extends Phaser.Scene {
     const logo = this.add.image(dimensions.width / 2, 40, 'inkie-logo');
     logo.setScale(0.4);
     logo.setDepth(1000);
+    logo.setInteractive({ useHandCursor: true });
+
+    // Logo hover effects and click handler
+    logo.on('pointerover', () => logo.setScale(0.45));
+    logo.on('pointerout', () => logo.setScale(0.4));
+    logo.on('pointerdown', () => {
+      window.open('https://inkie.ink/sign-up', '_blank');
+    });
 
 
     // Create weapon UI
@@ -1628,7 +1636,7 @@ export class GameScene extends Phaser.Scene {
       const velocityX = (Math.random() - 0.5) * 200; // Faster horizontal movement
       const velocityY = -Math.random() * 100 - 50; // Always fly upward first
       const gravity = 150; // Add gravity effect
-
+      
       // Animate debris with physics-like motion
       this.tweens.add({
         targets: debris,
@@ -2722,8 +2730,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   createPlayerForNewWave() {
-    const { width, height } = getGameDimensions();
-    const { x: playerX, y: playerY } = getPlayerPosition();
+    const dimensions = getGameDimensions();
+    const { x: playerX, y: playerY } = getPlayerPosition(dimensions);
 
     console.log('👤 Creating player for new wave with current theme');
 
@@ -2734,7 +2742,7 @@ export class GameScene extends Phaser.Scene {
     this.player.setOrigin(0.5, 0.5);
 
     // Set player physics properties
-    this.player.body.setSize(40, 32);
+    this.player.body?.setSize(40, 32);
     this.player.setBounce(0);
     this.player.setDragX(800);
   }
@@ -3419,7 +3427,7 @@ export class GameScene extends Phaser.Scene {
 
       barrier.setData('health', 1000);
       barrier.setData('barrierIndex', i);
-      barrier.body!.setImmovable(true);
+      barrier.body!.immovable = true;
       this.barriers.add(barrier);
 
       // Materialization effect - start invisible and fade in
@@ -4375,7 +4383,7 @@ export class GameScene extends Phaser.Scene {
       // Reflect the laser back towards UFOs (reverse its velocity)
       const laserSprite = l as Phaser.Physics.Arcade.Sprite;
       if (laserSprite.body) {
-        laserSprite.body.setVelocity(-laserSprite.body.velocity.x, -laserSprite.body.velocity.y);
+        laserSprite.body.velocity.set(-laserSprite.body.velocity.x, -laserSprite.body.velocity.y);
         // Change laser color to indicate it's reflected
         // Note: This would need visual implementation for the graphics object
         console.log('⚡ Laser velocity reversed - now targeting UFOs!');
