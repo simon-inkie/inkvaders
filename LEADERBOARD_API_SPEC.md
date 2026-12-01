@@ -1,4 +1,4 @@
-# 🎮 Space Ink-vaders Leaderboard API Specification
+# 🎮 Inkvaders Leaderboard API Specification
 
 ## 📊 Database Table Structure
 

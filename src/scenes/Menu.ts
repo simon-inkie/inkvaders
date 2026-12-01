@@ -123,20 +123,7 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0, 0.5);
 
 
-    // Inkie website link button
-    const websiteLink = this.add.text(width / 2, height - 90, 'www.inkie.ink', {
-      fontSize: '16px',
-      color: '#00aaff',
-      fontFamily: 'monospace',
-      backgroundColor: '#003344',
-      padding: { x: 12, y: 6 }
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
-    websiteLink.on('pointerover', () => websiteLink.setTint(0xcccccc));
-    websiteLink.on('pointerout', () => websiteLink.clearTint());
-    websiteLink.on('pointerdown', () => {
-      window.open('https://www.inkie.ink/sign-up', '_blank');
-    });
 
     // Keyboard instructions
   /* this.add.text(width / 2, height - 50, 'ENTER=Play | L=Leaderboard', {

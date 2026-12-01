@@ -459,20 +459,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.playAgainButton.on('pointerover', () => this.playAgainButton?.setTint(0xcccccc));
     this.playAgainButton.on('pointerout', () => this.playAgainButton?.clearTint());
 */
-    // Inkie website link button
-    const websiteLink = this.add.text(centerX, buttonY + 95, 'www.inkie.ink', {
-      fontSize: '16px',
-      color: '#00aaff',
-      fontFamily: 'monospace',
-      backgroundColor: '#003344',
-      padding: { x: 12, y: 6 }
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
-    websiteLink.on('pointerover', () => websiteLink.setTint(0xcccccc));
-    websiteLink.on('pointerout', () => websiteLink.clearTint());
-    websiteLink.on('pointerdown', () => {
-      window.open('https://www.inkie.ink/sign-up', '_blank');
-    });
 
     // Main Menu button
     this.mainMenuButton = this.add.text(centerX, buttonY + 35, 'MAIN MENU', {
@@ -646,7 +633,7 @@ export class LeaderboardScene extends Phaser.Scene {
     competitionInfo.appendChild(compPrize);
 
     const compDetails = document.createElement('div');
-    compDetails.textContent = 'The winner will receive a custom Space Ink-Vaders game level designed with their name, brand, or company theme';
+    compDetails.textContent = 'Save your score to the local arcade leaderboard.';
     compDetails.style.fontSize = '12px';
     compDetails.style.color = '#cccccc';
     compDetails.style.lineHeight = '1.3';
@@ -730,7 +717,7 @@ export class LeaderboardScene extends Phaser.Scene {
     termsLabel.appendChild(termsText);
 
     const termsLink = document.createElement('a');
-    termsLink.href = 'https://www.inkie.ink/space-ink-vaders-oct-competition';
+    termsLink.href = '#';
     termsLink.target = '_blank';
     termsLink.textContent = 'terms and conditions';
     termsLink.style.color = '#00aaff';
@@ -757,7 +744,7 @@ export class LeaderboardScene extends Phaser.Scene {
 
     const marketingLabel = document.createElement('label');
     marketingLabel.setAttribute('for', 'marketing-consent');
-    marketingLabel.textContent = 'Let Inkie invade my inbox (nicely). Marketing tips, startup survival stories\n*unsubscribe any time';
+    marketingLabel.textContent = 'Optional newsletter opt-in (disabled in offline mode)';
     marketingLabel.style.fontSize = '14px';
     marketingLabel.style.lineHeight = '1.4';
     marketingLabel.style.whiteSpace = 'pre-wrap';

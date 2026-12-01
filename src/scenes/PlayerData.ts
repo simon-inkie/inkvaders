@@ -33,7 +33,7 @@ export class PlayerDataScene extends Phaser.Scene {
     this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000000, 0.9);
 
     // Title
-    this.titleText = this.add.text(centerX, centerY - 200, 'SPACE INK-VADERS', {
+    this.titleText = this.add.text(centerX, centerY - 200, 'INKVADERS', {
       fontSize: '48px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -70,7 +70,7 @@ export class PlayerDataScene extends Phaser.Scene {
 
     // Instructions at bottom
     this.add.text(centerX, dimensions.height - 50, 
-      'Enter your details to compete on the leaderboard!\n(and receive occasional Inkie updates)', {
+      'Enter your details to save your score on the leaderboard!', {
       fontSize: '14px',
       color: '#888888',
       fontFamily: 'monospace',
