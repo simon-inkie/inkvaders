@@ -1,6 +1,6 @@
 /**
- * Leaderboard API Service for Space Ink-vaders
- * Handles communication with the Inkie API
+ * Leaderboard API Service for Space Inkvaders
+ * Handles communication with the optional leaderboard backend API
  */
 
 export interface PlayerScore {
@@ -74,7 +74,7 @@ export interface PlayerStatsResponse {
 }
 
 export class LeaderboardAPI {
-  private static readonly DEFAULT_BASE_URL = 'https://localhost:3000';
+  private static readonly DEFAULT_BASE_URL = 'http://localhost:3000';
 
   private static getEnvVar(key: string): string | undefined {
     const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any)?.env)

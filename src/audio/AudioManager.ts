@@ -64,13 +64,9 @@ export class AudioManager {
       this.scene.load.audio(sfx, `${audioPath}${sfx}.mp3`);
     });
 
-    // Load wave music (when available)
-    this.waveMusic.forEach(track => {
-      // Only load if file exists - graceful fallback
-      this.scene.load.audio(track, `${audioPath}${track}.mp3`);
-    });
-
-    console.log(`🎵 Queued ${sfxFiles.length} SFX + ${this.waveMusic.length} music tracks for loading`);
+    // Wave music tracks are optional and not bundled in this repository;
+    // playWaveMusic() checks the audio cache and continues silently when absent.
+    console.log(`🎵 Queued ${sfxFiles.length} SFX tracks for loading`);
   }
 
   initialize() {

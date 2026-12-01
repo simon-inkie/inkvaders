@@ -49,7 +49,7 @@ POST /scores
 Content-Type: application/json
 
 {
-    "player_name": "Simon",
+    "player_name": "PlayerOne",
     "player_email": "player@example.com", 
     "score": 15420,
     "wave_reached": 5,
@@ -123,7 +123,7 @@ GET /scores/player/{email}?limit=20
 {
     "success": true,
     "data": {
-        "player_name": "Simon",
+        "player_name": "PlayerOne",
         "player_email": "player@example.com",
         "best_score": 25680,
         "total_games": 23,

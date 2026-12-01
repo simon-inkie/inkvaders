@@ -32,11 +32,6 @@ export class PlayerDataScene extends Phaser.Scene {
     // Create background
     this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000000, 0.9);
 
-    // Add Inkie logo at top center
-    const logo = this.add.image(centerX, 40, 'inkie-logo');
-    logo.setScale(0.4);
-    logo.setDepth(1000);
-
     // Title
     this.titleText = this.add.text(centerX, centerY - 200, 'SPACE INK-VADERS', {
       fontSize: '48px',

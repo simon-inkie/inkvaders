@@ -44,35 +44,6 @@ export class ThemeManager {
       assetPath: 'assets/themes/brighton/',
       description: 'Brighton landmarks, seagulls, and local culture'
     });
-
-    // Future themes from build plan
-    this.availableThemes.set('spacex', {
-      name: 'spacex',
-      displayName: 'Space-X Invaders',
-      assetPath: 'assets/themes/spacex/',
-      description: 'Elon Musk, Tesla, and SpaceX themed'
-    });
-
-    this.availableThemes.set('competitors', {
-      name: 'competitors',
-      displayName: 'Competitor Carnage',
-      assetPath: 'assets/themes/competitors/',
-      description: 'Planoly, Hootsuite, Later logos as targets'
-    });
-
-    this.availableThemes.set('crypto', {
-      name: 'crypto',
-      displayName: 'Crypto Chaos',
-      assetPath: 'assets/themes/crypto/',
-      description: 'Bitcoin, Dogecoin themed invaders'
-    });
-
-    this.availableThemes.set('startup', {
-      name: 'startup',
-      displayName: 'Startup Zombies',
-      assetPath: 'assets/themes/startup/',
-      description: 'Ping pong tables, kombucha bottles, startup tropes'
-    });
   }
 
   private getClassicTheme(): ThemeConfig {
@@ -152,11 +123,11 @@ export class ThemeManager {
       { key: 'barrier4_heavy', filename: 'barrier4_heavy_damage.png', size: { width: 120, height: 80 }, required: true },
       { key: 'barrier4_critical', filename: 'barrier4_critical_damage.png', size: { width: 120, height: 80 }, required: true },
 
-      // Weapon pickups by rarity (Creative Tools for Competitor theme)
-      { key: 'weapon_common', filename: 'weapon_common.png', size: { width: 32, height: 32 }, required: true },     // Basic ink pen
-      { key: 'weapon_uncommon', filename: 'weapon_uncommon.png', size: { width: 32, height: 32 }, required: true }, // Digital stylus
-      { key: 'weapon_rare', filename: 'weapon_rare.png', size: { width: 32, height: 32 }, required: true },         // Professional camera
-      { key: 'weapon_legendary', filename: 'weapon_legendary.png', size: { width: 32, height: 32 }, required: true }, // Mini Inkie robot head
+      // Weapon pickups by rarity
+      { key: 'weapon_common', filename: 'weapon_common.png', size: { width: 32, height: 32 }, required: true },
+      { key: 'weapon_uncommon', filename: 'weapon_uncommon.png', size: { width: 32, height: 32 }, required: true },
+      { key: 'weapon_rare', filename: 'weapon_rare.png', size: { width: 32, height: 32 }, required: true },
+      { key: 'weapon_legendary', filename: 'weapon_legendary.png', size: { width: 32, height: 32 }, required: true },
 
       // Weapon crate sprites (classic fallback naming)
       { key: 'weapon_crate_common', filename: 'weapon_common.png', size: { width: 32, height: 32 }, required: false },
@@ -176,16 +147,11 @@ export class ThemeManager {
       { key: 'bg_layer3', filename: 'bg_layer3.png', size: { width: 1920, height: 600 }, required: false },
       { key: 'bg_layer4', filename: 'bg_layer4.png', size: { width: 1920, height: 300 }, required: false },
 
-      // Explosion animation frames (themed ink splats for Competitors, feathers for Brighton, etc.)
+      // Explosion animation frames (theme-specific effects, e.g. feathers for Brighton)
       { key: 'explosion_1', filename: 'explosion_frame01.png', size: { width: 32, height: 32 }, required: false },
       { key: 'explosion_2', filename: 'explosion_frame02.png', size: { width: 32, height: 32 }, required: false },
       { key: 'explosion_3', filename: 'explosion_frame03.png', size: { width: 32, height: 32 }, required: false },
       { key: 'explosion_4', filename: 'explosion_frame04.png', size: { width: 32, height: 32 }, required: false },
-
-      // Alternative explosion sizes (for Competitor ink splats) - DISABLED until assets exist
-      // { key: 'explosion_small', filename: 'explosion_small.png', size: { width: 32, height: 32 }, required: false },
-      // { key: 'explosion_medium', filename: 'explosion_medium.png', size: { width: 48, height: 48 }, required: false },
-      // { key: 'explosion_large', filename: 'explosion_large.png', size: { width: 64, height: 64 }, required: false },
 
       // Particle effects (optional) - Brighton: feathers, chips, debris
       { key: 'particle1', filename: 'particle1.png', size: { width: 8, height: 8 }, required: false }, // Feathers

@@ -67,19 +67,6 @@ export class LeaderboardScene extends Phaser.Scene {
     this.add.rectangle(centerX, centerY, dimensions.width, dimensions.height, 0x000022);
     this.createStarField(dimensions);
 
-    // Add Inkie logo at top center
-    const logo = this.add.image(centerX, 40, 'inkie-logo');
-    logo.setScale(0.4);
-    logo.setDepth(1000);
-    logo.setInteractive({ useHandCursor: true });
-
-    // Logo hover effects and click handler
-    logo.on('pointerover', () => logo.setScale(0.45));
-    logo.on('pointerout', () => logo.setScale(0.4));
-    logo.on('pointerdown', () => {
-      window.open('https://inkie.ink/sign-up', '_blank');
-    });
-
     // Title
     this.add.text(centerX, 110, 'SPACE INK-VADERS', {
       fontSize: '42px',

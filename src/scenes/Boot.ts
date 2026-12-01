@@ -40,9 +40,6 @@ export class BootScene extends Phaser.Scene {
       loadingText.destroy();
     });
 
-    // Load Inkie logo
-    this.load.image('inkie-logo', 'assets/inkie-ink-splat-logo-small.png');
-
     // Initialize audio manager and load audio files
     this.loadAudioAssets();
 
@@ -54,12 +51,11 @@ export class BootScene extends Phaser.Scene {
     const currentTheme = themeManager.getCurrentTheme();
     console.log(`Loading assets for theme: ${currentTheme.displayName}`);
 
-    // Always preload Brighton and Competitor assets for runtime theme switching
+    // Always preload Brighton assets for runtime theme switching
     this.loadThemeAssetsAtBoot('brighton');
-    this.loadThemeAssetsAtBoot('competitors');
 
-    if (currentTheme.name !== 'classic' && currentTheme.name !== 'brighton' && currentTheme.name !== 'competitors') {
-      // Load current theme assets if it's not classic, brighton, or competitors (since those are already loaded)
+    if (currentTheme.name !== 'classic' && currentTheme.name !== 'brighton') {
+      // Load current theme assets if it's not classic or brighton (since those are already loaded)
       const assets = themeManager.getAssetMappings();
 
       // Load alien frame assets individually
@@ -721,7 +717,7 @@ export class BootScene extends Phaser.Scene {
 
   createThemeAnimations() {
     // Create animations for classic and all themed versions
-    const themes = ['classic', 'brighton', 'competitors'];
+    const themes = ['classic', 'brighton'];
 
     themes.forEach(themeName => {
       this.createAnimationsForTheme(themeName);

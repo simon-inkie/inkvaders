@@ -7,7 +7,6 @@ import { GameScene } from './scenes/Game';
 import { ResultsScene } from './scenes/Results';
 import { PlayerDataScene } from './scenes/PlayerData';
 import { LeaderboardScene } from './scenes/Leaderboard';
-import { SpaceXCutsceneScene } from './scenes/SpaceXCutscene';
 
 
 const dimensions = getGameDimensions();
@@ -25,7 +24,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false
     }
   },
-  scene: [BootScene, MenuScene, PlayerDataScene, GameScene, ResultsScene, LeaderboardScene, SpaceXCutsceneScene],
+  scene: [BootScene, MenuScene, PlayerDataScene, GameScene, ResultsScene, LeaderboardScene],
   fps: {
     target: CONFIG.TARGET_FPS,
     forceSetTimeOut: true
