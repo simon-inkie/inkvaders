@@ -49,8 +49,8 @@ export class PlayerDataScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Instructions
-    this.instructionText = this.add.text(centerX, centerY - 100, 
-      '\nWe\'ll email you if you win a prize!', {
+    this.instructionText = this.add.text(centerX, centerY - 100,
+      'Enter your details to save your high scores.', {
       fontSize: '16px',
       color: '#cccccc',
       fontFamily: 'monospace',
