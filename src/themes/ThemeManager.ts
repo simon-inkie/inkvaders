@@ -49,7 +49,7 @@ export class ThemeManager {
   private getClassicTheme(): ThemeConfig {
     return {
       name: 'classic',
-      displayName: 'Classic Space Invaders',
+      displayName: 'Classic Retro',
       assetPath: '', // Uses programmatic graphics
       description: 'Retro pixel art style with placeholder graphics'
     };

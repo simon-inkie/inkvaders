@@ -1,5 +1,5 @@
 {
-  "name": "space-inkvaders",
+  "name": "inkvaders",
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
@@ -15,10 +15,10 @@
     "build:brighton": "cross-env VITE_THEME=brighton VITE_ORIENTATION=portrait vite build",
     "preview": "vite preview"
   },
-  "keywords": ["phaser", "typescript", "vite", "arcade", "space-invaders"],
+  "keywords": ["phaser", "typescript", "vite", "arcade", "shooter"],
   "author": "Simon Dixon",
   "license": "MIT",
-  "description": "Retro Space Invaders arcade shooter built with Phaser 3, TypeScript, and Vite.",
+  "description": "Retro 2D arcade shooter built with Phaser 3, TypeScript, and Vite.",
   "dependencies": {
     "phaser": "^3.70.0",
     "typescript": "^5.2.2",

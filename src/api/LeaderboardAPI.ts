@@ -1,5 +1,5 @@
 /**
- * Leaderboard API Service for Space Inkvaders
+ * Leaderboard API Service for Inkvaders
  * Handles communication with the optional leaderboard backend API
  */
 

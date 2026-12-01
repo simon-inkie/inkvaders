@@ -1,6 +1,6 @@
-# Space Inkvaders
+# Inkvaders
 
-A retro Space Invaders-inspired arcade shooter built with **Phaser 3**, **TypeScript**, and **Vite**.
+A retro 2D arcade shooter built with **Phaser 3**, **TypeScript**, and **Vite**.
 
 ## Features
 

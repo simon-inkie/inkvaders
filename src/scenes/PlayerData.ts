@@ -363,7 +363,7 @@ export class PlayerDataManager {
 
     // For anonymous users, provide default values that the API will accept
     const playerName = data.name || 'Anonymous Player';
-    const playerEmail = data.email || 'anonymous@space-inkvaders.local';
+    const playerEmail = data.email || 'anonymous@inkvaders.local';
 
     const submission: ScoreSubmissionRequest = {
       player_name: playerName,

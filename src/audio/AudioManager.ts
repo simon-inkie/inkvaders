@@ -1,4 +1,4 @@
-// Audio Manager for Space Inkvaders
+// Audio Manager for Inkvaders
 // Handles all sound effects, music, and audio transitions
 
 export interface AudioConfig {

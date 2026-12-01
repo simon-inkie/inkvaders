@@ -215,7 +215,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   createPlaceholderGraphics() {
-    // Create retro Space Invaders style sprites
+    // Create retro arcade shooter sprites
     
     // Player ship (classic cannon design)
     const playerGraphics = this.add.graphics();

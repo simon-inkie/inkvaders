@@ -68,7 +68,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.createStarField(dimensions);
 
     // Title
-    this.add.text(centerX, 110, 'SPACE INK-VADERS', {
+    this.add.text(centerX, 110, 'INKVADERS', {
       fontSize: '42px',
       color: '#00ff00',
       fontFamily: 'monospace',
@@ -978,7 +978,7 @@ export class LeaderboardScene extends Phaser.Scene {
 
     const submission = {
       player_name: playerData.name,
-      player_email: playerData.email || 'anonymous@space-inkvaders.local',
+      player_email: playerData.email || 'anonymous@inkvaders.local',
       score: score,
       wave_reached: 1, // TODO: Pass actual wave from game
       game_duration_seconds: 0, // TODO: Track game duration

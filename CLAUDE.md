@@ -4,7 +4,7 @@ This file provides guidance for coding agents working in this repository.
 
 ## Project Overview
 
-**Space Inkvaders** is a retro Space Invaders arcade shooter built with Phaser 3, TypeScript, and Vite. It features a multi-tier weapon drop system, Classic and Brighton visual themes, local score persistence, and an optional HTTP leaderboard API.
+**Inkvaders** is a retro 2D arcade shooter built with Phaser 3, TypeScript, and Vite. It features a multi-tier weapon drop system, Classic and Brighton visual themes, local score persistence, and an optional HTTP leaderboard API.
 
 ## Development Commands
 

@@ -1,7 +1,7 @@
 # Audio System Specification
 
 ## Overview
-Space Inkvaders audio system with minimal essential sounds and rotating wave soundtracks for dynamic gameplay experience.
+Inkvaders audio system with minimal essential sounds and rotating wave soundtracks for dynamic gameplay experience.
 
 ## File Structure
 

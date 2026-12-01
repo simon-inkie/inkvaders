@@ -1,4 +1,4 @@
-# Space Inkvaders Theme Assets
+# Inkvaders Theme Assets
 
 This directory contains themed sprite assets for different visual styles of the game.
 
